@@ -41,6 +41,12 @@ controls.maxDistance=13;
 controls.enableDamping=true;
 controls.dampingFactor=.15;
 controls.zoomToCursor=true;
+// The middle button turns the view: the left button belongs to the tools
+// and the right one recalls the hammer. The wheel still zooms.
+controls.mouseButtons.MIDDLE=T.MOUSE.ROTATE;
+// Stop the browser's middle-click autoscroll over the view.
+canvas.addEventListener("mousedown",e=>{if(e.button===1) e.preventDefault();});
+canvas.addEventListener("auxclick",e=>{if(e.button===1) e.preventDefault();});
 const ray=new T.Raycaster();
 const ambient=new T.HemisphereLight(0xfffaf3,0x80999d,1.35);
 const sun=new T.DirectionalLight(0xfff0de,2.4);

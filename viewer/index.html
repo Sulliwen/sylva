@@ -171,7 +171,7 @@ body[data-mode="live"] #title{font-size:19px}
 <div class="transport live">
 <button id="freeze" aria-pressed="false">Ⅱ Pause</button>
 <button id="single" title="Avancer de quatre pas de calcul et suspendre" aria-label="Avancer d’une image">▸|</button>
-<select id="pace" aria-label="Vitesse de simulation"><option value="0.1">× 0,1</option><option value="0.35" selected>× 0,35</option><option value="1">× 1</option></select>
+<select id="pace" aria-label="Vitesse de simulation"><option value="0.1">× 0,1</option><option value="0.35">× 0,35</option><option value="1" selected>× 1</option></select>
 <button id="renew">↺ Panneau neuf</button>
 </div>
 <div class="tools replay" id="tools">
@@ -196,6 +196,9 @@ body[data-mode="live"] #title{font-size:19px}
 <div class="eyebrow" id="action-label">Bille guidée</div>
 <p id="hint"></p>
 <div id="hammer-settings" hidden>
+<label>Vitesse de base <output for="hammer-base"></output><input type="range" id="hammer-base" min="0.2" max="3" step="0.05" value="0.5" aria-describedby="hammer-base-note"></label>
+<div id="hammer-base-note" style="font-size:12px;color:var(--muted);margin:-4px 0 8px">Clic court. Maintenir ajoute jusqu’à 2,5 m/s.</div>
+<label>Masse de la tête <output for="hammer-mass"></output><input type="range" id="hammer-mass" min="0.2" max="3" step="0.01" value="0.99"></label>
 <div id="hammer-power"><span>Puissance de frappe</span><strong id="hammer-power-value">Prêt</strong></div>
 <div id="hammer-power-track"><i id="hammer-power-fill"></i></div>
 <label class="check"><input type="checkbox" id="lock-target" aria-describedby="lock-note">Verrouiller la cible</label>
@@ -210,6 +213,12 @@ body[data-mode="live"] #title{font-size:19px}
 <div id="launch-settings">
 <label>Masse <output for="mass"></output><input type="range" id="mass" min="0.15" max="2" step="0.05" value="0.75"></label>
 <label>Vitesse initiale <output for="velocity"></output><input type="range" id="velocity" min="0.5" max="5" step="0.1" value="2.5"></label>
+<label title="Écart entre la bille et le bois au départ, mesuré perpendiculairement au panneau">Distance de lancer <output for="gap"></output><input type="range" id="gap" min="5" max="400" step="1" value="42"></label>
+<div id="launch-direction" style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px;font-weight:550">
+<span>Direction <strong id="direction-value" role="status" style="color:#006452">Perpendiculaire</strong></span>
+<button id="direction-reset" disabled title="Lancer à nouveau perpendiculairement au panneau">Redresser</button>
+</div>
+<div style="font-size:12px;color:var(--muted);margin:2px 0 8px">Maintiens Ctrl et déplace la souris pour orienter la flèche, puis clique.</div>
 </div>
 <label id="press-settings">Course dans le bois <output for="depth"></output><input type="range" id="depth" min="5" max="120" value="48"></label>
 </div>

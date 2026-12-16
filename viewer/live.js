@@ -1,15 +1,15 @@
 import * as T from "three";
-import {Timber,DT,WIDTH,HEIGHT,N} from "./physics.js";
+import {Timber,DT,WIDTH,HEIGHT,N,maxTilt} from "./physics.js";
 import {apparatus} from "./live-geometry.js";
 
 const el=id=>document.getElementById(id);
 const set=(id,text)=>{el(id).textContent=text;};
 const number=(n,d=1)=>n.toFixed(d).replace(".",",");
 const actions={
-  impact:["Impact","Clique sur le bois pour lancer la bille à cet endroit. Les impacts se cumulent."],
+  impact:["Impact","Clique sur le bois pour lancer la bille à cet endroit. Maintiens Ctrl et déplace la souris pour l’orienter, comme une fronde : la bille part à l’opposé de la souris. Les impacts se cumulent."],
   press:["Pression","Maintiens le clic et déplace la bille sur le bois. Un clic court effectue une pression complète."],
   grip:["Traction","Saisis le panneau ou un morceau détaché et glisse pour le déplacer. Relâche pour le laisser libre."],
-  hammer:["Marteau en acier","Maintiens le clic gauche pour charger la frappe, puis relâche-le. Plus tu le gardes enfoncé, plus le coup est rapide. Clique à droite pour rappeler le marteau à tout moment."],
+  hammer:["Marteau en acier","Maintiens le clic gauche pour charger la frappe, puis relâche-le. Plus tu le gardes enfoncé, plus le coup est rapide. Clique à droite pour rappeler le marteau à tout moment. La tête suit la souris, même pendant la frappe ou le retour."],
   orbit:["Caméra","Glisse pour tourner autour du panneau. Zoome avec la molette ou pince avec deux doigts."]
 };
 
@@ -24,7 +24,51 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
   const buttons=document.querySelectorAll("#actions [data-action]");
   const lock=el("lock-target");
   let hammerDown=null, hammerPointer=null;
-  const chargeSpeed=duration=>.5+2.5*Math.min(1,Math.max(0,duration)/1.2);
+  // Launch steering while Ctrl is held: the target stays fixed and the
+  // pointer offset sets the tilt. "pull" is the travel offset implied by
+  // the current direction, so pressing Ctrl again resumes from it.
+  let steer=null, lastPointer=null;
+  const steerScale=.15;
+  function showDirection() {
+    const [dx,dy]=sim.ball.dir, s=Math.hypot(dx,dy);
+    const degrees=Math.round(Math.asin(Math.min(1,s))*180/Math.PI);
+    el("direction-reset").disabled=s===0;
+    if(!degrees) {set("direction-value",s?"Presque perpendiculaire":"Perpendiculaire");return;}
+    // The ball comes from the side opposite to its travel.
+    const cx=-dx/s, cy=-dy/s;
+    const side=Math.abs(cx)>.38?(cx>0?"droite":"gauche"):"";
+    const level=Math.abs(cy)>.38?(cy>0?"haut":"bas"):"";
+    const from=level?"le "+level+(side?" à "+side:""):"la "+side;
+    set("direction-value",degrees+"° · depuis "+from);
+  }
+  function steerTo(e) {
+    if(!locate(e,true)) return;
+    const ox=steer.pull[0]+steer.from[0]-point.x, oy=steer.pull[1]+steer.from[1]-point.y;
+    const d=Math.hypot(ox,oy);
+    if(d<1e-4) sim.direct(0,0);
+    else {
+      const s=Math.sin(Math.min(maxTilt,Math.atan(d/steerScale)));
+      sim.direct(ox/d*s,oy/d*s);
+    }
+    showDirection();
+  }
+  function startSteer() {
+    if(steer || !active || mode!=="impact" || sim.ball.state!=="idle" || !hover || !lastPointer) return;
+    if(!locate(lastPointer,true)) return;
+    const [dx,dy]=sim.ball.dir, s=Math.hypot(dx,dy);
+    const d=s?steerScale*Math.tan(Math.asin(Math.min(s,Math.sin(maxTilt)))):0;
+    steer={from:[point.x,point.y],pull:s?[dx/s*d,dy/s*d]:[0,0]};
+    sync();
+  }
+  function stopSteer() {
+    if(!steer) return;
+    steer=null;
+    if(active) sync();
+  }
+  window.addEventListener("keydown",e=>{if(e.key==="Control" && !e.repeat) startSteer();});
+  window.addEventListener("keyup",e=>{if(e.key==="Control") stopSteer();});
+  // A short click strikes at the base speed. Holding adds up to 2.5 m/s.
+  const chargeSpeed=duration=>sim.settings.hammerBase+2.5*Math.min(1,Math.max(0,duration)/1.2);
   function showCharge(duration=0) {
     const power=Math.round(100*Math.min(1,duration/1.2));
     el("hammer-power-fill").style.width=power+"%";
@@ -52,13 +96,13 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     trace.push([sim.time,sim.deflection,sim.peak,sim.broken,sim.loose*2*sim.partMass,
       sim.ball.x,sim.ball.y,sim.ball.z,sim.ball.state,sim.settings.grain,sim.settings.stiffness,
       sim.settings.strength,Number(sim.settings.fracture),sim.settings.radius,sim.settings.mass,
-      sim.settings.speed,sim.settings.depth,sim.thickness,h.x,h.y,h.depth,h.speed,
-      h.count,h.state,Number(h.passed),Number(h.caught),Number(h.assist),h.dragImpulse].join(","));
+      sim.settings.speed,sim.settings.depth,sim.thickness,sim.settings.gap,h.x,h.y,h.depth,h.speed,
+      h.count,h.state,Number(h.passed),Number(h.caught),Number(h.assist),h.dragImpulse,h.mass,...sim.ball.dir].join(","));
     if(trace.length>capacity) trace.shift();
   }
   function csv() {
-    return "time_s,deflection_m,peak_m,broken,detached_kg,ball_x_m,ball_y_m,ball_z_m,ball_state,grain_vertical,stiffness_factor,strength_factor,fracture,radius_m,mass_kg,launch_m_s,depth_m,thickness_m,"+
-      "hammer_x_m,hammer_y_m,hammer_depth_m,hammer_velocity_m_s,hammer_hits,hammer_state,hammer_passed,hammer_caught,hammer_assist,hammer_drag_impulse_Ns\n"+trace.join("\n")+"\n";
+    return "time_s,deflection_m,peak_m,broken,detached_kg,ball_x_m,ball_y_m,ball_z_m,ball_state,grain_vertical,stiffness_factor,strength_factor,fracture,radius_m,mass_kg,launch_m_s,depth_m,thickness_m,launch_gap_m,"+
+      "hammer_x_m,hammer_y_m,hammer_depth_m,hammer_velocity_m_s,hammer_hits,hammer_state,hammer_passed,hammer_caught,hammer_assist,hammer_drag_impulse_Ns,hammer_mass_kg,ball_dir_x,ball_dir_y,ball_dir_z\n"+trace.join("\n")+"\n";
   }
   function hammerStatus() {
     const h=sim.hammer, busy=h.state!=="idle";
@@ -91,7 +135,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     if(!active) return;
     const wear=el("wear").checked;
     view.wire.visible=el("live-grid").checked;
-    view.update(mode,wear,showAim());
+    view.update(mode,wear,showAim(),steer!==null);
     hammerStatus();
     el("legend").hidden=!wear;
     set("limit","100 %");
@@ -121,6 +165,8 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     sync();
   }
   function tick(seconds) {
+    // The gauge follows real time, even while the solver rests or is paused.
+    if(active && hammerDown!==null) showCharge(Math.min(1.2,(performance.now()-hammerDown)/1000));
     if(!active || paused || sim.sleeping) return;
     // Limit catch-up after a stall without changing the stability step.
     carry=Math.min(8*DT,carry+seconds*Number(el("pace").value));
@@ -137,6 +183,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
   }
   function choose(action) {
     cancel();
+    steer=null;
     mode=action;
     canvas.dataset.tool=mode;
     for(const button of buttons) button.setAttribute("aria-pressed",button.dataset.action===mode);
@@ -152,7 +199,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
   function show() {
     active=view.root.visible=true;
     updateDimensions();
-    set("help","Clic droit pour tourner · Molette pour zoomer");
+    set("help","Clic molette pour tourner · Molette pour zoomer");
     choose(mode);
     home();
   }
@@ -163,12 +210,14 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     set("help","Glisser pour tourner · Molette pour zoomer");
   }
 
-  function locate(event) {
+  // Without "anywhere", only hits on the panel count. The hammer may aim
+  // at any point of the panel plane.
+  function locate(event,anywhere=false) {
     const rect=canvas.getBoundingClientRect();
     ray.setFromCamera({x:2*(event.clientX-rect.left)/rect.width-1,
                        y:1-2*(event.clientY-rect.top)/rect.height},camera);
     if(!ray.ray.intersectPlane(plane,point)) return false;
-    return Math.abs(point.x)<=WIDTH/2 && Math.abs(point.y)<=HEIGHT/2;
+    return anywhere || Math.abs(point.x)<=WIDTH/2 && Math.abs(point.y)<=HEIGHT/2;
   }
   function pull(e) {
     const g=sim.grip;
@@ -195,12 +244,12 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     if(mode==="hammer" && e.button===0) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      const inside=locate(e);
+      const inside=locate(e,true);
       if(!inside && !lock.checked) return;
       hammerDown=performance.now();
       hammerPointer=e.pointerId;
       if(lock.checked) point.set(sim.hammer.x,sim.hammer.y,sim.thickness/2);
-      sim.hammer.aim(point.x,point.y);
+      sim.aimHammer(point.x,point.y);
       hover=true;
       canvas.setPointerCapture(e.pointerId);
       showCharge(0);
@@ -218,6 +267,9 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
       point.fromArray(sim.x,6*selected);
     } else if(mode==="hammer" && lock.checked) {
       point.set(sim.hammer.x,sim.hammer.y,sim.thickness/2);
+    } else if(mode==="impact" && steer) {
+      // Ctrl held: launch at the fixed target, not under the pointer.
+      point.set(sim.ball.tx,sim.ball.ty,sim.thickness/2);
     } else if(!inside) return;
     e.preventDefault();
     if(!sim.act(mode,point.x,point.y,selected)) return;
@@ -241,23 +293,36 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     sync();
   },true);
   canvas.addEventListener("pointermove",e=>{
-    if(!active || mode==="orbit" || (e.buttons && !drag)) return;
+    const charging=mode==="hammer" && hammerDown!==null && e.pointerId===hammerPointer;
+    if(!active || mode==="orbit" || (e.buttons && !drag && !charging)) return;
     if(drag && e.pointerId!==drag.id) return;
-    hover=locate(e);
+    lastPointer={clientX:e.clientX,clientY:e.clientY};
+    if(steer && mode==="impact") {
+      if(!e.ctrlKey) stopSteer();
+      else {
+        steerTo(e);
+        view.moveTool(mode,true,true);
+        redraw();
+        return;
+      }
+    }
+    hover=locate(e,mode==="hammer");
     if(drag && sim.grip) pull(e);
     else if(mode==="hammer") {
-      if(hover && !lock.checked) sim.hammer.aim(point.x,point.y);
+      if(hover && !lock.checked) sim.aimHammer(point.x,point.y);
     }
     else if(hover && (!autoRelease || drag)) sim.aim(point.x,point.y);
-    view.moveTool(mode,showAim());
+    // Ctrl may already be down when the pointer reaches the panel.
+    if(e.ctrlKey && hover && mode==="impact") startSteer();
+    view.moveTool(mode,showAim(),steer!==null);
     redraw();
   });
   function up(e) {
     if(mode==="hammer" && hammerDown!==null && e.pointerId===hammerPointer) {
       const duration=Math.max(0,(performance.now()-hammerDown)/1000);
       const speed=chargeSpeed(duration);
-      const inside=locate(e);
-      if(inside && !lock.checked) sim.hammer.aim(point.x,point.y);
+      const inside=locate(e,true);
+      if(inside && !lock.checked) sim.aimHammer(point.x,point.y);
       const h=sim.hammer;
       const x=lock.checked?(h.lastX??0):h.x,y=lock.checked?(h.lastY??0):h.y;
       sim.settings.hammerSpeed=speed;
@@ -277,9 +342,10 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     sync();
   }
   for(const name of ["pointerup","pointercancel","lostpointercapture"]) canvas.addEventListener(name,up);
-  window.addEventListener("blur",()=>{if(active) cancel();});
+  window.addEventListener("blur",()=>{steer=null;if(active) cancel();});
+  el("direction-reset").onclick=()=>{sim.direct(0,0);showDirection();sync();};
   canvas.addEventListener("pointerleave",()=>{
-    if(!active || drag) return;
+    if(!active || drag || steer) return;
     hover=false;
     view.moveTool(mode,showAim());
     redraw();
@@ -287,7 +353,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
   for(const b of buttons) b.onclick=()=>choose(b.dataset.action);
   lock.onchange=()=>{
     const h=sim.hammer;
-    if(lock.checked) h.aim(h.lastX??0,h.lastY??0);
+    if(lock.checked) sim.aimHammer(h.lastX??0,h.lastY??0);
     sync();
   };
   el("extract").onclick=()=>{sim.extract();pause(false);};
@@ -317,8 +383,9 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
   el("single").onclick=()=>{pause(true);advance(4);};
   for(const [id,key,scale,unit,places] of [
     ["diameter","radius",.0005,"mm",0],["mass","mass",1,"kg",2],
-    ["velocity","speed",1,"m/s",1],["depth","depth",.001,"mm",0],
-    ["stiffness","stiffness",.01,"%",0],["strength","strength",.01,"%",0]
+    ["velocity","speed",1,"m/s",1],["depth","depth",.001,"mm",0],["gap","gap",.001,"mm",0],
+    ["stiffness","stiffness",.01,"%",0],["strength","strength",.01,"%",0],
+    ["hammer-base","hammerBase",1,"m/s",2],["hammer-mass","hammerMass",1,"kg",2]
   ]) {
     const input=el(id);
     const output=document.querySelector('output[for="'+id+'"]');

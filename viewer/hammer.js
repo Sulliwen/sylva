@@ -14,32 +14,46 @@ export const hammerMass=7850*Math.PI*segments.reduce((vol,{dz,b,dr})=>
 export const lift=.108, reach=.076;
 const pad=.0025, halfCell=.011, radiusLimit=faceRadius+halfCell;
 const headLength=profile.at(-1)[0];
-const invMass=1/hammerMass;
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
+// Lateral guide speed. At 1/240 s this moves the head at most 5 mm per step,
+// well under the 11 mm sampling half-cell, so contacts cannot be skipped.
+export const sideSpeed=1.2;
+// Aiming range, beyond the panel edges: the width of the debris tray
+// (BIN_X in physics.js) and from just above the tray to above the panel.
+export const aimRange={x:.4,low:-.28,high:.3};
 
 export class Hammer {
   constructor() {
-    this.x=this.y=this.speed=this.count=this.peak=this.dragImpulse=0;
+    this.x=this.y=this.tx=this.ty=this.speed=this.count=this.peak=this.dragImpulse=0;
     this.depth=-lift;
     this.state="idle";
     this.inPath=false;
     this.held=this.passed=this.caught=this.assist=false;
+    // Adjustable mass. The shape stays the same for contacts and rendering.
+    this.mass=hammerMass;
   }
+  // Set the target position. At rest the head jumps there. During a blow,
+  // a hold or a withdrawal, predict() guides it there at a bounded speed.
   aim(x,y) {
-    if(this.state!=="idle") return;
-    this.x=clamp(x,-.266,.266);
-    this.y=clamp(y,-.166,.166);
+    this.tx=clamp(x,-aimRange.x,aimRange.x);
+    this.ty=clamp(y,aimRange.low,aimRange.high);
+    if(this.state==="idle") {this.x=this.tx;this.y=this.ty;}
+  }
+  get moving() {
+    return this.x!==this.tx || this.y!==this.ty;
   }
   strike(x,y,speed) {
     if(!["idle","hold","strike"].includes(this.state)) return false;
     this.aim(x,y);
-    this.lastX=this.x;
-    this.lastY=this.y;
+    this.lastX=this.tx;
+    this.lastY=this.ty;
     this.held=true;
     this.passed=this.caught=this.assist=false;
     this.count++;
     this.peak=this.stall=this.dragImpulse=0;
-    this.speed=Math.max(this.speed,0)+speed;
+    // A new blow drives the head at the charged speed. It does not add to a
+    // head still moving forward, so the charged maximum is the real maximum.
+    this.speed=Math.max(this.speed,speed);
     this.state="strike";
     return true;
   }
@@ -58,18 +72,22 @@ export class Hammer {
     this.stall=0;
   }
   predict(dt) {
+    const invMass=1/this.mass;
     this.previous=this.depth;
     this.reaction=0;
     if(this.state==="return" || this.state==="stuck") {
-      // Apply a steady, damped pull over the whole withdrawal. Wood contact
-      // can slow or stop the head, without a sudden speed-up at the panel exit.
-      const pull=this.assist?48:1.6;
-      this.speed=Math.max(-.72,this.speed-(pull+this.speed*2)*invMass*dt);
+      // The return command uses one steady acceleration throughout the stroke.
+      // Wood contact can slow or stop the head, without a speed jump at its exit.
+      const pull=this.assist?48:8;
+      this.speed=Math.max(-.9,this.speed-(pull+this.speed*2)*invMass*dt);
     } else if(this.state==="hold") {
       this.speed=0;
     }
     this.inPath=false;
     this.depth=Math.min(reach,this.depth+this.speed*dt);
+    const dx=this.tx-this.x, dy=this.ty-this.y, gap=Math.hypot(dx,dy), max=sideSpeed*dt;
+    if(gap<=max) {this.x=this.tx;this.y=this.ty;}
+    else {this.x+=dx*max/gap;this.y+=dy*max/gap;}
   }
   // XPBD contact at sampled points of the wood columns. The head moves
   // along -Z. Wood and head receive opposite projected corrections.
@@ -78,7 +96,7 @@ export class Hammer {
     // Sample the inward edge of a half-cell (11 mm) with a small
     // rounded lip. A full half-cell at the front would hit too early.
     const slices=Math.ceil(thickness/halfCell);
-    const moving=this.state!=="hold"?invMass:0;
+    const moving=this.state!=="hold"?1/this.mass:0;
     for(let i=0;i<x.length;i+=6) {
       if(Math.min(x[i],x[i+3])>this.x+radiusLimit || Math.max(x[i],x[i+3])<this.x-radiusLimit ||
          Math.min(x[i+1],x[i+4])>this.y+radiusLimit || Math.max(x[i+1],x[i+4])<this.y-radiusLimit) continue;

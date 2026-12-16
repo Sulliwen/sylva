@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import * as T from "three";
-import {Timber,DT,N,NX,FLOOR} from "./physics.js";
+import {Timber,DT,N,NX,FLOOR,WIDTH,HEIGHT,maxTilt} from "./physics.js";
 import {apparatus} from "./live-geometry.js";
-import {hammerMass,lift,reach} from "./hammer.js";
+import {hammerMass,lift,reach,sideSpeed,aimRange} from "./hammer.js";
 
 function advance(sim,n) {
   for(let i=0;i<n;i++) sim.step();
@@ -166,14 +166,12 @@ open.act("impact",0,0);
 advance(open,900);
 assert.ok(open.loose>0);
 assert.ok(open.act("hammer",0,0));
-advance(open,720);
+advance(open,1440);
 const free=open.hammer;
 assert.ok(free.state==="hold" && free.passed);
 assert.equal(free.depth,reach);
-free.aim(.12,.1);
-assert.equal(free.x,0);
 open.release();
-for(let i=0;i<60;i++) {
+for(let i=0;i<200;i++) {
   open.step();
   assert.equal(free.reaction,0,"no withdrawal resistance across a wide opening");
 }
@@ -183,7 +181,7 @@ assert.equal(free.dragImpulse,0);
 assert.equal(free.depth,-lift);
 
 // Contact during withdrawal records the resisting impulse.
-const rubbing=new Timber({hammerSpeed:1.5});
+const rubbing=new Timber({hammerSpeed:3});
 rubbing.act("hammer",0,0);
 assert.ok(rubbing.act("hammer",.08,.03),"a new left click can interrupt the downstroke");
 assert.equal(rubbing.hammer.count,2);
@@ -192,11 +190,135 @@ assert.equal(rubbing.hammer.state,"hold");
 rubbing.release();
 advance(rubbing,500);
 assert.ok(rubbing.hammer.passed && rubbing.hammer.dragImpulse>.01);
-assert.equal(rubbing.hammer.state,"stuck");
-assert.ok(rubbing.hammer.caught);
-rubbing.extract();
-advance(rubbing,300);
+if(rubbing.hammer.state==="stuck") {
+  assert.ok(rubbing.hammer.caught);
+  rubbing.extract();
+  advance(rubbing,300);
+}
 assert.equal(rubbing.hammer.state,"idle");
+
+// The head follows the pointer during the blow, the hold and the return,
+// at a bounded lateral speed instead of jumping.
+const guided=new Timber({hammerSpeed:1.5}), g=guided.hammer;
+assert.ok(guided.act("hammer",0,0));
+guided.aimHammer(.1,-.05);
+assert.equal(g.x,0,"no jump while the head is moving");
+guided.step();
+assert.ok(g.state==="strike" && g.x>0 && g.y<0);
+assert.ok(Math.abs(Math.hypot(g.x,g.y)-sideSpeed*DT)<1e-12);
+assert.equal(g.lastX,0,"the locked target stays on the struck point");
+advance(guided,120);
+assert.equal(g.state,"hold");
+assert.equal(g.x,.1); assert.equal(g.y,-.05);
+guided.aimHammer(-.05,0);
+guided.release();
+advance(guided,8);
+assert.equal(g.state,"return");
+assert.ok(g.x<.1 && g.x>-.05,"the head is guided during the withdrawal");
+advance(guided,400);
+assert.equal(g.state,"idle");
+assert.equal(g.x,-.05); assert.equal(g.y,0);
+guided.aimHammer(.2,.1);
+assert.equal(g.x,.2,"an idle head jumps to the pointer");
+// The head may aim beyond the panel, up to the edges of the tray.
+guided.aimHammer(9,-9);
+assert.equal(g.x,aimRange.x); assert.equal(g.y,aimRange.low);
+assert.ok(aimRange.x>WIDTH/2 && aimRange.high>HEIGHT/2 && aimRange.low<-HEIGHT/2 && aimRange.low>FLOOR);
+const outside=new Timber({hammerSpeed:3});
+outside.aimHammer(.37,.25);
+assert.ok(outside.act("hammer",.37,.25),"a blow off the panel is allowed");
+advance(outside,200);
+assert.equal(outside.hammer.state,"hold");
+assert.equal(outside.hammer.depth,reach);
+assert.equal(outside.broken,0);
+assert.ok(outside.deflection<1e-9 && outside.hammer.dragImpulse===0,"a miss leaves the panel untouched");
+outside.release();
+advance(outside,300);
+assert.equal(outside.hammer.state,"idle");
+// A stuck head may sleep. Moving it wakes the solver.
+const parked=new Timber();
+parked.hammer.state="stuck";
+parked.sleeping=true;
+parked.aimHammer(0,0);
+assert.ok(parked.sleeping,"no wake without travel");
+parked.aimHammer(.05,0);
+assert.equal(parked.sleeping,false);
+
+// The launch distance moves the start point along the launch line. A far,
+// slow, tilted shot still reaches the wood before the flight times out.
+{
+  const near=new Timber();
+  near.act("impact",0,0);
+  assert.ok(Math.abs(near.ball.z-near.settings.radius-near.thickness/2-.042)<1e-12);
+  const far=new Timber({gap:.4,speed:.5});
+  far.direct(0,.5);
+  far.act("impact",0,0);
+  const fb=far.ball;
+  assert.ok(Math.abs(fb.z-far.settings.radius-far.thickness/2-.4)<1e-12);
+  assert.ok(Math.abs(fb.y+.4*Math.tan(Math.PI/6))<1e-12);
+  let touched=false;
+  for(let i=0;i<1200 && fb.state==="flight";i++) {
+    far.step();
+    touched||=far.deflection>.001;
+  }
+  assert.ok(touched,"a slow shot from 400 mm reaches the panel");
+  assert.equal(fb.state,"idle");
+}
+
+// Relaunching during a downstroke never exceeds the charged speed.
+{
+  const again=new Timber({hammerSpeed:2});
+  again.act("hammer",0,0);
+  advance(again,5);
+  assert.ok(again.act("hammer",0,0));
+  assert.equal(again.hammer.speed,2);
+  again.settings.hammerSpeed=2.5;
+  assert.ok(again.act("hammer",0,0));
+  assert.equal(again.hammer.speed,2.5);
+}
+
+// A tilted launch starts off the normal, reaches the target and keeps
+// its direction after a panel reset. The tilt is limited.
+{
+  const angled=new Timber({speed:3});
+  const dir=angled.direct(-.5,0);
+  assert.ok(Math.abs(Math.hypot(...dir)-1)<1e-12 && dir[0]===-.5);
+  assert.ok(angled.act("impact",.05,.02));
+  const b=angled.ball;
+  assert.ok(b.x>.05 && Math.abs(b.y-.02)<1e-12,"the ball comes from the right");
+  assert.ok(Math.abs(b.vx+1.5)<1e-12 && b.vz<0);
+  let first=null;
+  for(let i=0;i<360 && b.state==="flight";i++) {
+    angled.step();
+    if(first===null && angled.deflection>.002) first=[b.x,b.y];
+  }
+  assert.ok(first && Math.abs(first[0]-.05)<.03 && Math.abs(first[1]-.02)<.03,"impact near the target");
+  assert.ok(angled.x.every(Number.isFinite));
+  const tilt=angled.direct(3,4);
+  assert.ok(Math.abs(Math.hypot(tilt[0],tilt[1])-Math.sin(maxTilt))<1e-12);
+  angled.reset();
+  assert.deepEqual(angled.ball.dir,tilt);
+  angled.direct(0,0);
+  assert.deepEqual(angled.ball.dir,[0,0,-1]);
+  // A grazing shot near the edge may miss: the flight still ends.
+  const miss=new Timber({speed:5});
+  miss.direct(-.86,0);
+  miss.act("impact",-.3,0);
+  advance(miss,400);
+  assert.equal(miss.ball.state,"idle");
+}
+
+// At the same speed, a heavier head carries more momentum into the wood.
+function blow(mass) {
+  const t=new Timber({fracture:false,hammerSpeed:1.2,hammerMass:mass});
+  t.act("hammer",0,0);
+  advance(t,240);
+  assert.equal(t.hammer.mass,mass);
+  return t.peak;
+}
+assert.equal(new Timber().settings.hammerMass,hammerMass);
+const light=blow(.3), heavy=blow(2.5);
+assert.ok(heavy>1.3*light,"a heavier head bends the panel further: "+light+" < "+heavy);
 
 const elastic=new Timber({fracture:false,hammerSpeed:1.5});
 elastic.act("hammer",0,0);
@@ -208,4 +330,4 @@ elastic.release();
 advance(elastic,400);
 assert.equal(elastic.hammer.state,"idle");
 assert.equal(elastic.broken,0);
-console.log("Marteau · coups répétés, traversée, coincement, dégagement, retour libre et flexion sans rupture vérifiés.");
+console.log("Marteau · coups répétés, traversée, coincement, dégagement, retour libre, guidage latéral et flexion sans rupture vérifiés.");

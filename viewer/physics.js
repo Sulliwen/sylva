@@ -1,4 +1,4 @@
-import {Hammer} from "./hammer.js";
+import {Hammer,hammerMass} from "./hammer.js";
 // Interactive, reduced model. SI units for positions, mass and time. The two
 // skins share short through-thickness struts. Four springs per bond carry
 // extension, shear and bending. This is separate from the Hex8 solver.
@@ -11,9 +11,10 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
 const density=450;
 const sweeps=3;
 const gravity=9.81;
+export const maxTilt=Math.PI/3;
 export const defaults={
-  radius:.052, mass:.75, speed:2.5, depth:.048, stiffness:1, strength:1,
-  grain:0, fracture:true, hammerSpeed:.87
+  radius:.052, mass:.75, speed:2.5, depth:.048, gap:.042, stiffness:1, strength:1,
+  grain:0, fracture:true, hammerSpeed:.87, hammerBase:.5, hammerMass
 };
 
 export class Timber {
@@ -94,7 +95,8 @@ export class Timber {
     this.attached.fill(1);
     this.broken=this.loose=this.peak=this.deflection=this.time=0;
     this.hammer=new Hammer();
-    this.ball={x:0,y:0,z:this.home(),vz:0,tx:0,ty:0,state:"idle"};
+    this.ball={x:0,y:0,z:this.home(),vx:0,vy:0,vz:0,tx:0,ty:0,state:"idle",
+      dir:this.ball?this.ball.dir:[0,0,-1]};
     this.grip=null;
     this.sleeping=true;
     this.quiet=0;
@@ -102,6 +104,22 @@ export class Timber {
   }
 
   home() {return this.thickness/2+this.settings.radius+.042;}
+  // Launch direction from its components parallel to the panel. The tilt
+  // from the normal is limited to maxTilt so the ball still reaches the wood.
+  direct(dx,dy) {
+    const s=Math.hypot(dx,dy), k=s>Math.sin(maxTilt)?Math.sin(maxTilt)/s:1;
+    dx*=k; dy*=k;
+    this.ball.dir=[dx,dy,-Math.sqrt(Math.max(0,1-dx*dx-dy*dy))];
+    return this.ball.dir;
+  }
+  // Ball centre before an impact launch: on the line through the target,
+  // with the chosen clearance ("gap") between ball and wood along the normal.
+  start() {
+    const b=this.ball, [dx,dy,dz]=b.dir, s=this.settings.gap/-dz;
+    return [b.tx-dx*s,b.ty-dy*s,this.thickness/2+this.settings.radius+this.settings.gap];
+  }
+  // Path length from the launch point to contact.
+  travel() {return this.settings.gap/-this.ball.dir[2];}
 
   retune() {
     // XPBD compliance / dt². Ratios are deliberately softer than the
@@ -166,7 +184,12 @@ export class Timber {
       b.x=b.tx; b.y=b.ty; b.z=this.home();
       b.start=this.time;
       b.state=kind==="impact"?"flight":"press";
-      b.vz=kind==="impact"?-this.settings.speed:0;
+      b.vx=b.vy=b.vz=0;
+      if(kind==="impact") {
+        [b.x,b.y,b.z]=this.start();
+        b.limit=1.5+this.travel()/this.settings.speed;
+        [b.vx,b.vy,b.vz]=b.dir.map(c=>c*this.settings.speed);
+      }
     }
     this.quiet=0;
     this.sleeping=false;
@@ -177,6 +200,14 @@ export class Timber {
     this.hammer.release();
     this.grip=null;
     if(this.ball.state==="press") this.ball.state="return";
+  }
+
+  // Move the hammer target. A busy head may rest asleep while stuck, so
+  // wake the solver whenever the head has to travel.
+  aimHammer(x,y) {
+    const h=this.hammer;
+    h.aim(x,y);
+    if(h.state!=="idle" && h.moving) {this.sleeping=false;this.quiet=0;}
   }
 
   extract() {
@@ -223,13 +254,13 @@ export class Timber {
       const dx=x[i]-b.x,dy=x[i+1]-b.y,dz=x[i+2]-b.z;
       const d2=dx*dx+dy*dy+dz*dz;
       if(d2>=r*r || d2<1e-18) continue;
-      const d=Math.sqrt(d2),nz=dz/d;
-      // The guide only moves along z. Use the projected inverse mass
-      // both in the constraint and in the equal/opposite correction.
-      const dl=(r-d)/(inv[i]+nz*nz*m+2);
-      const k=dl*inv[i]/d;
+      const d=Math.sqrt(d2);
+      // A launched ball flies freely and takes the opposite correction in
+      // all three directions. A pressed ball is driven by its guide.
+      const dl=(r-d)/(inv[i]+m+2);
+      const k=dl*inv[i]/d, kb=dl*m/d;
       x[i]+=k*dx; x[i+1]+=k*dy; x[i+2]+=k*dz;
-      b.z-=dl*m*nz;
+      b.x-=kb*dx; b.y-=kb*dy; b.z-=kb*dz;
     }
   }
 
@@ -298,9 +329,10 @@ export class Timber {
       x[p+1]+=(v[p+1]-(this.attached[(p/6)|0]?0:gravity*DT))*DT;
       x[p+2]+=v[p+2]*DT;
     }
+    this.hammer.mass=this.settings.hammerMass;
     if(this.hammer.state!=="idle") this.hammer.predict(DT);
-    const lastZ=b.z;
-    if(b.state==="flight") b.z+=DT*b.vz;
+    const last=[b.x,b.y,b.z];
+    if(b.state==="flight") {b.x+=DT*b.vx; b.y+=DT*b.vy; b.z+=DT*b.vz;}
     if(b.state==="press" || b.state==="return") {
       const target=this.home()-(b.state==="press"?.042+this.settings.depth:0);
       b.z+=clamp(target-b.z,-.55*DT,.55*DT);
@@ -319,9 +351,14 @@ export class Timber {
     this.fatigue();
     if(this.hammer.state!=="idle") this.hammer.finish(this,DT);
     if(b.state==="flight") {
-      b.vz=clamp((b.z-lastZ)/DT,-8,8);
-      if(this.time-b.start>1.5 || b.z<-.45 || (b.vz>=0 && b.z>this.home())) {
-        b.state="idle"; b.vz=0; this.aim(b.tx,b.ty);
+      b.vx=clamp((b.x-last[0])/DT,-8,8);
+      b.vy=clamp((b.y-last[1])/DT,-8,8);
+      b.vz=clamp((b.z-last[2])/DT,-8,8);
+      // Stop after the rebound, a miss, or a ball that drifts far away.
+      const away=Math.hypot(b.x-b.tx,b.y-b.ty)>this.travel()+.6;
+      if(this.time-b.start>b.limit || b.z<-.45 || away ||
+         (b.vz>=0 && b.z>this.home())) {
+        b.state="idle"; b.vx=b.vy=b.vz=0; this.aim(b.tx,b.ty);
       }
     }
     let vmax=0,deflection=0;
@@ -346,7 +383,7 @@ export class Timber {
     this.peak=Math.max(this.peak,deflection);
     this.time+=DT;
     const resting=this.hammer.state==="idle" ||
-      (this.hammer.state==="stuck" && Math.abs(this.hammer.speed)<.001);
+      (this.hammer.state==="stuck" && Math.abs(this.hammer.speed)<.001 && !this.hammer.moving);
     this.quiet=vmax<.006 && resting && b.state==="idle" && !this.grip?this.quiet+1:0;
     if(this.quiet>60) {this.sleeping=true;this.v.fill(0);}
   }

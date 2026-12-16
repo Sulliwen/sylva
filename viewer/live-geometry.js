@@ -225,7 +225,14 @@ export function apparatus(sim) {
     mesh(new T.PlaneGeometry(.21,.045),teal,1.21*Math.cos(a),1.21*Math.sin(a),0,target).rotation.z=a;
   }
   root.add(target);
-  function moveTool(mode,hover) {
+  // Launch vector, drawn behind the ball and pointing along its path.
+  // Its length grows with the launch speed.
+  const arrow=new T.Group(), up=new T.Vector3(0,1,0), along=new T.Vector3();
+  const shaft=mesh(new T.CylinderGeometry(.004,.004,1,12),teal,0,.5,0,arrow);
+  const tip=mesh(new T.ConeGeometry(.013,.034,20),teal,0,0,0,arrow);
+  arrow.name="launch-arrow";
+  root.add(arrow);
+  function moveTool(mode,hover,aimArrow=false) {
     const b=sim.ball, r=sim.settings.radius, h=sim.hammer;
     const aiming=mode==="hammer" && b.state==="idle";
     hammer.visible=h.state!=="idle" || (aiming && (hover || !h.count));
@@ -240,6 +247,18 @@ export function apparatus(sim) {
     ball.visible=b.state!=="idle" || (hover && (mode==="impact" || mode==="press"));
     ball.scale.setScalar(r);
     ball.position.set(b.x,b.y,b.z);
+    const tilted=b.dir[2]>-1+1e-9;
+    if(mode==="impact" && b.state==="idle") ball.position.fromArray(sim.start());
+    arrow.visible=mode==="impact" && b.state==="idle" && (aimArrow || (hover && tilted));
+    if(arrow.visible) {
+      const length=.06+.03*sim.settings.speed;
+      along.fromArray(b.dir);
+      arrow.quaternion.setFromUnitVectors(up,along);
+      arrow.position.copy(ball.position).addScaledVector(along,-(r+.012+length));
+      shaft.scale.y=length-.03;
+      shaft.position.y=(length-.03)/2;
+      tip.position.y=length-.017;
+    }
     target.visible=(hover || (aiming && !h.count)) && b.state==="idle" && h.state==="idle" && mode!=="orbit";
     if(aiming) target.position.set(h.x,h.y,sim.thickness/2+.001);
     else if(sim.grip) {
@@ -248,12 +267,12 @@ export function apparatus(sim) {
     } else target.position.set(b.tx,b.ty,sim.thickness/2+.001);
     target.scale.setScalar(aiming?faceRadius:mode==="grip"?.016:r);
   }
-  function update(mode,damageView,hover=true) {
+  function update(mode,damageView,hover=true,aimArrow=false) {
     jaws.position.z=(sim.thickness-BASE_THICKNESS)/2;
     for(const support of supports)
       support.scale.z=1+(sim.thickness-BASE_THICKNESS)/.065;
     panel.update(damageView);
-    moveTool(mode,hover);
+    moveTool(mode,hover,aimArrow);
   }
   function pick(ray) {
     // Chunks can have left the original bounds since the previous pick.
