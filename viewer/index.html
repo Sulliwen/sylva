@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sylva · Bac à sable et essais sur bois</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--text:#142f30;--muted:#516863;--border:#d7dfd9;--paper:#f3f5f0;--accent:#007866;--canvas:#162b30;--mint:#9ae5ca}
+body{margin:0;background:var(--paper);font:14px/1.5 system-ui,-apple-system,sans-serif;color:var(--text);font-variant-numeric:tabular-nums}
+main{width:min(1520px,100%);margin:0 auto;padding:18px 3vw 24px}
+h1,h2,p{margin:0}
+header,nav,.row,.tools,.playback,.range,.chart-head,.legend,.foot{display:flex;align-items:center}
+header{gap:15px;margin-bottom:20px}
+header svg{width:37px;height:41px}
+h1{font-size:25px;letter-spacing:-1px;font-weight:690}
+header p{padding:1px 15px;border-left:1px solid #bdcac4;font-size:15px;letter-spacing:-.3px}
+#download{margin-left:auto;background:transparent;color:var(--muted);border:1px solid var(--border)}
+nav{gap:5px;flex-wrap:wrap;margin:0 0 15px}
+button,select{cursor:pointer;background:transparent;border:0;color:inherit;font:inherit;border-radius:7px;padding:8px 12px;transition:background .15s}
+button:hover,select:hover{background:#e3ebe5}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #12a589;outline-offset:3px}
+nav button{font-weight:550;display:flex;align-items:center;gap:8px}
+nav b{font:11px ui-monospace,monospace;opacity:.65}
+button[aria-pressed=true]{color:white;background:#13594c}
+.layout{display:grid;grid-template-columns: minmax(0,1fr) 336px;gap:18px}
+.stage,.readout,.chart{background:white;border:1px solid var(--border);border-radius:16px;overflow:hidden}
+.stage{display:flex;flex-direction:column;background:var(--canvas);border-color:transparent;color:white}
+.screen{position:relative;min-height:420px;flex:1;background:radial-gradient(ellipse at 50% 40%,#345258,#182f35 64%,#13262c)}
+#viewport{display:block;position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
+#viewport:active{cursor:grabbing}
+.overlay{position:absolute;top:20px;left:22px;pointer-events:none}
+.overlay span,.eyebrow,.legend,button#download{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;font-weight:650}
+.overlay span{color:var(--mint)}
+.overlay h2{font-weight:500;letter-spacing:-.7px;font-size:23px;margin-top:3px}
+#clock{position:absolute;top:21px;right:23px;font:18px ui-monospace,monospace}
+#legend{position:absolute;left:22px;bottom:15px;color:#deebe8;gap:8px;font-size:11px}
+#ramp{width:min(155px,17vw);height:7px;border-radius:6px;background:linear-gradient(to right,#26416d,#0bc2b1,#e5ce54,#ff6d36,#cf163b)}
+#tip{position:absolute;display:none;background:#0e202ae6;pointer-events:none;padding:9px 13px;border:1px solid #ffffff36;border-radius:8px;font:12px/1.6 ui-monospace,monospace;color:#e5fff7}
+#help{position:absolute;bottom:16px;right:20px;color:#b1cac7;font-size:11px;pointer-events:none}
+.tools{flex-wrap:wrap;gap:4px;padding:9px 12px;background:#1a3137}
+.tools button{color:#d7e8e5;font-size:13px;font-weight:510}
+.tools button[aria-pressed=true],.tools button:hover{background:#355357;color:white}
+.tools i{height:20px;border-left:1px solid #ffffff30;margin:0 7px}
+.tools #home{margin-left:auto}
+.playback{border-top:1px solid #ffffff20;gap:12px;background:#10252a;padding:14px 20px}
+.playback button{padding:2px;font-size:18px}
+.playback button:hover{background:#355357}
+#play{background:var(--mint);color:#103b33;width:36px;height:36px;border-radius:50%;font-size:15px;flex-shrink:0}
+input[type=range]{accent-color:var(--mint);flex:1;min-width:40px;cursor:pointer}
+.playback select{background:#1b3439;border:1px solid #355357;color:#e3f7f2;font-size:13px;padding:6px}
+.readout{padding:19px 21px}
+.eyebrow{color:var(--accent);margin-bottom:10px}
+#description{color:var(--muted);line-height:1.55;font-size:13px;margin:12px 0}
+#fields{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+#fields button{border:1px solid var(--border);font-size:13px;padding:7px 4px;font-weight:540}
+.row{justify-content:space-between;gap:8px;line-height:1.4;padding:6px 0;color:var(--muted);font-size:13px}
+.row strong{color:var(--text);font-size:15px;font-weight:600;white-space:nowrap;letter-spacing:-.3px}
+hr{border:0;border-top:1px solid var(--border);margin:15px 0}
+.energy{height:9px;display:flex;border-radius:6px;overflow:hidden;margin:5px 0 12px;background:#edf3ee}
+.energy i{height:100%}
+.dot{width:8px;height:8px;display:inline-block;border-radius:50%;margin-right:8px}
+.chart{margin-top:16px;padding:12px 18px 6px}
+.chart-head{gap:8px;flex-wrap:wrap}
+.chart-head strong{margin-right:auto}
+#extreme{font-size:13px;color:var(--accent);font-weight:600}
+.summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;font-size:13px;color:var(--muted);padding:10px 0 6px;border-top:1px solid var(--border)}
+.summary b{color:var(--text);font-weight:600;margin-left:6px;white-space:nowrap}
+.chart-head strong{font-size:15px;font-weight:600}
+.chart-head select{border:1px solid var(--border);font-size:13px;padding:6px}
+#signal{display:block;width:100%;height:136px;cursor:crosshair;touch-action:none}
+.foot{flex-wrap:wrap;justify-content:space-between;color:var(--muted);padding:12px 3px;gap:10px;font-size:12px}
+#msg{position:absolute;inset:35% 12% auto;text-align:center;color:#e7fff0}
+[hidden]{display:none!important}
+@media(min-height:950px){.screen{min-height:55vh}}
+@media(max-width:1000px){.layout{grid-template-columns:minmax(0,1fr) 284px;gap:10px}.readout{padding:15px}.tools button{padding:6px 8px}#help{display:none}.overlay h2{font-size:19px}.chart{margin-top:10px}}
+@media(max-width:790px){.layout{display:flex;flex-direction:column}.readout{display:grid;grid-template-columns:1fr 1fr;gap:16px}.readout hr{display:none}header p{font-size:13px}nav button{font-size:13px;padding:6px 8px}.screen{min-height:53vh}.overlay{top:12px;left:14px}#clock{top:16px;right:14px;font-size:14px}.overlay h2{font-size:18px}#legend{left:15px}.tools{gap:2px;padding:7px}.tools i{display:none}.playback{gap:8px;padding:10px}.row{font-size:12px}}
+@media(max-width:520px){header p{display:none}.readout{grid-template-columns:1fr;gap:12px}nav{gap:2px}nav b{display:none}.screen{min-height:420px}.overlay span{font-size:10px}.chart-head strong{font-size:13px}#end{display:none}.tools #home{margin-left:0}.tools button{font-size:12px}.chart{padding:9px}}
+@media(max-width:520px){.chart-head strong{width:100%}.chart-head select{max-width:60%}#extreme{padding:5px}.summary{display:grid}.overlay h2{max-width:62vw;line-height:1.2}.playback{gap:5px}.playback select{max-width:72px}}
+.mode-switch{display:flex;gap:3px;margin-left:auto;border-radius:10px;padding:4px;background:#dfe8df}
+.mode-switch button{font-weight:600;font-size:13px}
+.mode-switch button[aria-pressed=true]{background:white;color:#085949;box-shadow:0 1px 5px #20433520}
+.mode-switch #live-mode::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#73867f;margin-right:8px;vertical-align:1px}
+.mode-switch #live-mode[aria-pressed=true]::before{background:#039572}
+#download{margin-left:0}
+body[data-mode="live"] .replay,body[data-mode="replay"] .live{display:none!important}
+body[data-mode="live"] .screen{background:radial-gradient(ellipse at 48% 42%,#35545b,#192f36 69%,#12282f)}
+body[data-mode="live"] #viewport{cursor:crosshair}
+body[data-mode="live"] #viewport[data-tool="orbit"],body[data-mode="live"] #viewport[data-tool="grip"]{cursor:grab}
+body[data-mode="live"] #viewport:active{cursor:grabbing}
+body[data-mode="live"] #clock{font:600 12px system-ui;padding:6px 12px;border:1px solid #ffffff36;border-radius:20px;color:var(--mint);background:#10252acc}
+body[data-mode="live"] #title{font-size:19px}
+#actions{background:#203a40;gap:6px}
+#actions button{display:flex;align-items:center;gap:7px}
+#actions button[aria-pressed=true]{background:var(--mint);color:#103b33}
+#actions button:disabled{opacity:.45;cursor:default}
+#actions svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#actions #live-home{margin-left:auto}
+.transport{display:flex;align-items:center;gap:8px;background:#10252a;padding:12px 16px}
+.transport button,.transport select{color:#e5f2ee;border:1px solid #476069;font-size:13px;font-weight:550;padding:7px 11px}
+.transport select,.transport button:hover{background:#25454a}
+.transport #renew{margin-left:auto;background:#dbf8e9;color:#13453f;border-color:#dbf8e9}
+.transport #renew:hover{background:var(--mint)}
+#workbench .eyebrow{display:flex;align-items:center;justify-content:space-between}
+#workbench label{font-size:13px;font-weight:520}
+#workbench output{color:#006452;font-weight:640;float:right}
+#workbench input[type=range]{display:block;width:100%;margin:2px 0 12px;accent-color:#147565}
+#workbench input[type=checkbox]{accent-color:#147565;width:16px;height:16px;cursor:pointer;margin:0}
+.check{display:flex;align-items:center;gap:8px;cursor:pointer}
+#workbench .check{font-size:13px;letter-spacing:0;text-transform:none;color:var(--text)}
+#workbench select{border:1px solid var(--border);font-size:13px;padding:4px 8px;max-width:65%}
+#workbench .orient{margin:0 0 10px;display:flex;align-items:center;justify-content:space-between}
+#hint{font-size:13px;color:var(--muted);margin:0 0 14px;min-height:40px}
+#hammer-readout{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;margin-top:12px;background:#edf5ef;border-radius:8px;font-size:13px;color:#17594c}
+#hammer-status{font-weight:640}
+#hammer-note{font-size:12px;color:var(--muted)}
+#hammer-readout[data-state=stuck]{background:#fff0dd;color:#883a13}
+#hammer-power{display:flex;justify-content:space-between;font-size:13px;font-weight:550;margin-top:8px}
+#hammer-power strong{color:#006452}
+#hammer-power-track{height:8px;border-radius:6px;background:#dce8df;overflow:hidden;margin:5px 0 12px}
+#hammer-power-fill{display:block;width:0;height:100%;border-radius:6px;background:linear-gradient(90deg,#50bd91,#f1a63a,#e95832);transition:width .04s linear}
+#extract{font-size:13px;font-weight:600;background:#125c50;color:white;padding:7px 10px}
+#extract:hover{background:#087868}
+.checks{display:flex;flex-wrap:wrap;gap:9px 22px}
+#live-info{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-radius:14px;background:white;border:1px solid var(--border);margin-top:14px;padding:14px 0}
+#live-info div{padding:0 1.65vw;border-right:1px solid var(--border);font-size:13px;color:var(--muted)}
+#live-info div:last-child{border:0}
+#live-info strong{display:block;color:var(--text);font-size:21px;font-weight:570;letter-spacing:-.6px}
+#live-info small{color:var(--muted);font-size:13px;letter-spacing:0}
+#live-info #live-broken{color:#a44925}
+@media(max-width:940px){header p{display:none}#actions{gap:2px}#actions svg{display:none}.transport{padding:10px;gap:5px}.transport button,.transport select{padding:7px 8px}}
+@media(max-width:790px){#live-info{margin-top:10px}#live-info div{font-size:12px}#live-info strong{font-size:18px}#actions svg{display:block}#workbench{order:2}body[data-mode="live"] .screen{min-height:clamp(320px,58vw,450px)}body[data-mode="live"] #clock{font-size:11px;top:11px;padding:4px 8px}body[data-mode="live"] #title{font-size:15px}header{flex-wrap:wrap;gap:8px;margin-bottom:12px}#download{font-size:0}#download::before{content:"↓ CSV";font-size:11px}}
+@media(max-width:560px){.mode-switch button{font-size:12px;padding:7px}header{gap:5px}header svg{width:25px}h1{font-size:20px}.mode-switch{padding:2px}#download{padding:8px 4px;letter-spacing:0}#actions svg{display:none}#actions button{padding:8px 5px}#actions{padding:6px 7px;gap:1px;justify-content:space-between}#actions #live-home{margin-left:0}.transport{flex-wrap:wrap;padding:9px 7px}.transport button,.transport select{padding:7px 6px;font-size:12px}#live-info{grid-template-columns:1fr 1fr;gap:10px 0}#live-info div{padding:0 14px}#live-info div:nth-child(even){border:0}#workbench{grid-template-columns:1fr;gap:14px}#hint{min-height:0}body[data-mode="live"] .overlay span{font-size:9px}body[data-mode="live"] .screen{min-height:300px}body[data-mode="live"] #title{max-width:84vw}}
+</style>
+</head>
+<body data-mode="live">
+<main>
+<header>
+<svg viewBox="0 0 42 46" aria-hidden="true" fill="none" stroke="#146955" stroke-width="2.2" stroke-linecap="round">
+<path d="M22 3C34 4 41 16 39 27S29 44 18 42 1 32 3 21 9 2 22 3Z"/>
+<path d="M21 8C32 9 36 20 33 29S20 39 13 34 6 22 10 14 16 7 21 8Z"/>
+<path d="M21 14C28 14 30 23 27 28S17 32 15 26 15 14 21 14Z"/>
+<path d="m22 22 17-11"/>
+</svg>
+<h1>Sylva</h1><p>Essais dynamiques sur bois</p>
+<div class="mode-switch" role="group" aria-label="Mode">
+<button id="live-mode" aria-pressed="true">Bac à sable</button><button id="replay-mode" aria-pressed="false">Essais</button>
+</div>
+<button id="download" title="Télécharger le relevé de la simulation">↓ Données CSV</button>
+</header>
+<nav class="replay" id="scenes" aria-label="Scénario"></nav>
+<div class="layout">
+<section class="stage">
+<div class="screen" id="screen">
+<canvas id="viewport" aria-label="Simulation 3D du panneau de bois"></canvas>
+<div class="overlay"><span id="specimen"></span><h2 id="title"></h2></div>
+<span id="clock"></span>
+<div id="msg">Ouverture du calcul…</div>
+<div class="range" id="legend" hidden><span>0</span><i id="ramp"></i><span id="limit"></span></div>
+<span id="help">Glisser pour tourner · Molette pour zoomer</span>
+<div id="tip"></div>
+</div>
+<div class="tools live" id="actions" role="group" aria-label="Interaction">
+<button data-action="impact" aria-pressed="false"><svg viewBox="0 0 20 20"><circle cx="12" cy="12" r="6"/><path d="m3 3 3 3M2 8l2 2m4-8 2 2"/></svg>Lancer</button>
+<button data-action="press"><svg viewBox="0 0 20 20"><path d="M10 2v10m-5-5 5 5 5-5M3 16h14"/></svg>Presser</button>
+<button data-action="grip"><svg viewBox="0 0 20 20"><path d="M10 2v16M2 10h16M7 5l3-3 3 3m-6 10 3 3 3-3M5 7l-3 3 3 3m10-6 3 3-3 3"/></svg>Saisir</button>
+<button data-action="hammer" aria-pressed="true"><svg viewBox="0 0 20 20"><path d="m3 16 8-8 2 2-8 8H3zM6 4l3-3 9 9-3 3-3-3 1-1-3-3-1 1z"/></svg>Marteau</button>
+<button data-action="orbit"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="9" ry="4" transform="rotate(-30 10 10)"/><circle cx="10" cy="10" r="6"/></svg>Caméra</button>
+<button id="live-home" title="Recentrer la vue">↺ Vue</button>
+</div>
+<div class="transport live">
+<button id="freeze" aria-pressed="false">Ⅱ Pause</button>
+<button id="single" title="Avancer de quatre pas de calcul et suspendre" aria-label="Avancer d’une image">▸|</button>
+<select id="pace" aria-label="Vitesse de simulation"><option value="0.1">× 0,1</option><option value="0.35" selected>× 0,35</option><option value="1">× 1</option></select>
+<button id="renew">↺ Panneau neuf</button>
+</div>
+<div class="tools replay" id="tools">
+<button id="full">Ensemble</button><button id="close">Détail</button><button id="cut">Coupe</button><i></i>
+<button id="body" aria-pressed="true">Contact</button><button id="wire" aria-pressed="false">Maillage</button>
+<button id="home" title="Rétablir la vue">↺ Vue</button>
+</div>
+<div class="playback replay">
+<button id="restart" title="Lire depuis le début" aria-label="Lire depuis le début">↶</button>
+<button id="play" aria-label="Lecture ou pause">▶</button>
+<button id="prev" title="Image précédente" aria-label="Image précédente">‹</button>
+<input id="time" type="range" aria-label="Temps" min="0" max="10000" value="0">
+<button id="next" title="Image suivante" aria-label="Image suivante">›</button>
+<span id="end"></span>
+<select id="speed" aria-label="Vitesse de lecture">
+<option value="12">Lent</option><option value="6" selected>Normal</option><option value="2">Rapide</option>
+</select>
+</div>
+</section>
+<aside class="readout live" id="workbench" aria-label="Paramètres en direct">
+<section>
+<div class="eyebrow" id="action-label">Bille guidée</div>
+<p id="hint"></p>
+<div id="hammer-settings" hidden>
+<div id="hammer-power"><span>Puissance de frappe</span><strong id="hammer-power-value">Prêt</strong></div>
+<div id="hammer-power-track"><i id="hammer-power-fill"></i></div>
+<label class="check"><input type="checkbox" id="lock-target" aria-describedby="lock-note">Verrouiller la cible</label>
+<div id="lock-note" style="font-size:12px;color:var(--muted);margin-left:24px">Dernier point frappé ou centre du panneau.</div>
+<div id="hammer-readout">
+<div><div id="hammer-status" role="status"></div><div id="hammer-note"></div></div>
+<button id="extract" hidden title="Augmenter la traction pour retirer la tête">Dégager</button>
+</div>
+</div>
+<div id="ball-settings">
+<label>Diamètre <output for="diameter"></output><input type="range" id="diameter" min="60" max="160" step="2" value="104"></label>
+<div id="launch-settings">
+<label>Masse <output for="mass"></output><input type="range" id="mass" min="0.15" max="2" step="0.05" value="0.75"></label>
+<label>Vitesse initiale <output for="velocity"></output><input type="range" id="velocity" min="0.5" max="5" step="0.1" value="2.5"></label>
+</div>
+<label id="press-settings">Course dans le bois <output for="depth"></output><input type="range" id="depth" min="5" max="120" value="48"></label>
+</div>
+<hr>
+</section>
+<section>
+<div class="eyebrow">Panneau <label class="check"><input type="checkbox" id="fracture" checked>Rupture</label></div>
+<label>Épaisseur <output for="thickness"></output><input type="range" id="thickness" min="5" max="100" step="1" value="18" aria-describedby="thickness-note"></label>
+<p id="thickness-note" style="font-size:12px;color:var(--muted);margin:-7px 0 10px">Changer l’épaisseur remet le panneau et le relevé à zéro.</p>
+<label class="orient">Fibres <select id="grain"><option value="0">Horizontales</option><option value="1">Verticales</option></select></label>
+<label>Rigidité <output for="stiffness"></output><input type="range" id="stiffness" min="25" max="225" step="5" value="100"></label>
+<label>Résistance à la rupture <output for="strength"></output><input type="range" id="strength" min="30" max="250" step="5" value="100"></label>
+<hr>
+<div class="eyebrow">Affichage</div>
+<div class="checks"><label class="check"><input type="checkbox" id="live-grid">Maillage</label><label class="check"><input type="checkbox" id="wear">Dommages</label></div>
+</section>
+</aside>
+<aside class="readout replay">
+<section>
+<div class="eyebrow">Champ affiché</div>
+<div id="fields"><button id="wood">Bois</button><button id="plastic">Écrasement</button><button id="stress">Contrainte</button><button id="damage">Rupture</button></div>
+<p id="description"></p><hr>
+<div class="eyebrow">Mesures instantanées</div>
+<div class="row"><span id="forceLabel">Réaction</span><strong id="force"></strong></div>
+<div class="row"><span>Déplacement de la sonde</span><strong id="probe"></strong></div>
+<div class="row"><span>Écrasement maximal</span><strong id="compaction"></strong></div>
+<div class="row"><span>Faces séparées</span><strong id="broken"></strong></div>
+</section>
+<section>
+<hr>
+<div class="eyebrow">Bilan d’énergie</div>
+<div id="energy" class="energy"></div>
+<div id="entries"></div>
+<div class="row"><span>Écart du bilan</span><strong id="residual"></strong></div>
+</section>
+</aside>
+</div>
+<section id="live-info" class="live" aria-label="Mesures en direct">
+<div>Flèche du panneau<strong><span id="flex">0,0</span> <small>mm</small></strong></div>
+<div>Flèche maximale<strong><span id="flex-peak">0,0</span> <small>mm</small></strong></div>
+<div>Liaisons rompues<strong id="live-broken">0</strong></div>
+<div>Masse détachée<strong><span id="loose">0,0</span> <small>g</small></strong></div>
+</section>
+<div class="foot live"><span id="live-meta"></span><span>Modèle réduit · Valeurs indicatives · Espace pour suspendre</span></div>
+<section class="chart replay">
+<div class="chart-head"><strong>Historique de l’essai</strong>
+<button id="extreme" title="Aller à la plus grande valeur absolue de la courbe échantillonnée">Voir le pic</button>
+<select id="channel" aria-label="Mesure à tracer"><option value="load">Réaction (kN)</option><option value="probe_z_m">Déplacement (mm)</option>
+<option value="probe_vz_m_s">Vitesse de sonde (m/s)</option><option value="max_plastic">Écrasement (%)</option>
+<option value="separated">Faces séparées</option><option value="crush_J">Écrasement (J)</option>
+<option value="fracture_J">Rupture (J)</option><option value="error_J">Écart du bilan (J)</option></select></div>
+<canvas id="signal" aria-label="Historique cliquable, temps en millisecondes"></canvas>
+<div class="summary" aria-label="Bilan de l’essai complet">
+<span>Réaction maximale <b id="peak"></b></span>
+<span>Masse détachée finale <b id="detached"></b></span>
+<span>Écart énergétique maximal <b id="drift"></b></span>
+</div>
+</section>
+<div class="foot replay"><span id="meta"></span><span>Relecture ralentie · Déplacements à l’échelle réelle · Modèle expérimental</span></div>
+</main>
+<script id="data" type="application/json">/*RUNS*/</script>
+<!--
+/*THREE_LICENSE*/
+-->
+<script>/*VIEWER*/</script>
+</body></html>

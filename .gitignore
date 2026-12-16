@@ -1,0 +1,11 @@
+/build*/
+/runs/
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+*.xlsx
+.DS_Store
+
+# viewer build output
+/viewer/dist/
