@@ -53,12 +53,12 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   ground.position.z=-.001;
   root.add(ground);
   const trunkMaterial=woodMaterial(RING);
-  let trunkMesh=null, upper=null, axe=null, ghost=null, worker=null, mesh=null, x=null, offset=null;
+  let trunkMesh=null, upper=null, axe=null, mark=null, worker=null, mesh=null, x=null, offset=null;
   let built=null, state="idle", aim=null, active=false, chips=[], fallen=null, pulling=null, need=0, last=null;
   let deepest=0, blows=0, engine=null;
   // stroke: axe being swung; rebound: axe leaving the wood; record: last
   // blow, for the slow motion; replay: slow motion under way.
-  let stroke=null, rebound=null, record=null, replay=null, waiting=0;
+  let stroke=null, rebound=null, record=null, replay=null, waiting=0, rest=null, share=0;
 
   const value=id=>Number(el(id).value);
   const axeSettings=()=>({mass:value("fell-mass"),speed:value("fell-speed"),angle:value("fell-angle"),
@@ -73,6 +73,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   }
   function receive(m) {
     // While the axe is swung, what the blow does waits for the impact.
+    if(m.type==="progress") return load(m.value,m.live);
     if(stroke && ["mesh","frame","chips","done","after"].includes(m.type)) {
       stroke.items.push(m);
       stroke.over||=m.type==="done";
@@ -100,7 +101,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     set("fell-blows","0"); set("fell-notch","0 mm"); set("fell-lost","0 g");
     set("fell-result-text",t("fellResultNone")); el("fell-result").dataset.state="";
     status("ready");
-    placeGhost();
+    placeAim();
   }
   function setMesh(m) {
     mesh=m;
@@ -146,29 +147,42 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     mesh.geometry.computeBoundingSphere();
     if(axe && !stroke && !rebound) {
       const nose=frameData?.nose;
-      axe.visible=!!nose && (!!replay || state!=="ready" && state!=="fallen");
-      if(nose) poseAxe(nose,frameData.side,0);
+      if(nose && (replay || ["running","planted"].includes(state))) {axe.visible=true; poseAxe(nose,frameData.side,0);}
+      else if(!["ready","settling"].includes(state)) axe.visible=false;
     }
     redraw();
   }
   function makeAxe() {
-    for(const o of [axe,ghost]) if(o) root.remove(o);
+    if(axe) root.remove(axe);
     axe=axeModel(axeSettings()); axe.matrixAutoUpdate=false; axe.visible=false; root.add(axe);
-    ghost=axeModel(axeSettings()); ghost.matrixAutoUpdate=false;
-    ghost.traverse(o=>{if(o.material){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.35;}});
-    root.add(ghost);
-    placeGhost();
+    placeAim();
   }
-  function placeGhost() {
-    if(!ghost) return;
-    ghost.visible=active && state==="ready" && !!aim && !cursor.away();
-    if(aim) {
-      const R=built?built.radius:value("fell-diameter")/200;
-      ghost.matrix.copy(frame(aim.side)).setPosition(aim.side*(R+.05),0,aim.z);
-      ghost.matrixWorldNeedsUpdate=true;
+  // Line on the bark where the blade will land, and the axe held ready.
+  function placeAim() {
+    const R=built?built.radius:value("fell-diameter")/200;
+    if(!mark || mark.userData.R!==R) {
+      if(mark) root.remove(mark);
+      const arc=2*Math.asin(Math.min(1,.045/R));
+      mark=new T.Mesh(new T.TorusGeometry(R+.001,.0011,6,32,arc),new T.MeshBasicMaterial({color:0x2fd1a8}));
+      mark.userData={R,arc}; root.add(mark);
     }
+    mark.visible=active && state==="ready" && !replay && !!aim && !cursor.away();
+    if(aim) {mark.position.z=aim.z; mark.rotation.z=(aim.side<0?Math.PI:0)-mark.userData.arc/2;}
+    restAxe();
     redraw();
     prepare();
+  }
+  // One axe, always in sight: between blows it is held back from the bark
+  // and follows the aim.
+  function restAxe(dt=0) {
+    if(!axe || stroke || rebound || replay || !["ready","settling"].includes(state)) return;
+    axe.visible=!!aim && !!built;
+    if(!axe.visible) return;
+    if(!rest || rest.side!==aim.side) rest={side:aim.side,z:aim.z};
+    const gap=aim.z-rest.z;
+    rest.z=Math.abs(gap)<1e-4?aim.z:rest.z+gap*(1-Math.exp(-14*dt));
+    poseAxe([aim.side*built.radius,0,rest.z],aim.side,REST);
+    if(gap) redraw();
   }
   // Have the blow aimed at computed before it is asked for.
   function prepare() {
@@ -179,10 +193,27 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     },150);
   }
 
+  // Loading bar at the bottom of the window.
+  let loadTimer=0;
+  function load(v,live) {
+    const bar=el("fell-load");
+    clearTimeout(loadTimer);
+    share=v??0;
+    if(v===null || !active) {bar.hidden=true; return;}
+    const over=v>=1, pct=Math.round(v*100);
+    // After a blow the wood settles, then the next one is prepared.
+    if(over && live) {loadTimer=setTimeout(()=>{bar.hidden=true;},400); return;}
+    bar.hidden=false; bar.dataset.over=over?"1":"";
+    bar.setAttribute("aria-valuenow",pct);
+    bar.firstElementChild.style.width=pct+"%";
+    bar.lastElementChild.textContent=over?t("fellLoadReady"):t(live?"fellLoadNow":"fellLoadNext")+" · "+pct+" %";
+    if(over) loadTimer=setTimeout(()=>{bar.hidden=true;},1500);
+  }
+
   // The swing: the head turns about the shoulders, 1.4 m away (arms and
   // handle), from "back" radians at constant acceleration, and meets the
   // bark at the speed set.
-  const ARM=1.4, GRIP=.13, BACK=.45, LIFT=.5;
+  const ARM=1.4, GRIP=.13, REST=.16, BACK=.45, LIFT=.45;
   function poseAxe(nose,side,back) {
     axe.matrix.copy(frame(side)).setPosition(...nose);
     if(back) axe.matrix.multiply(new T.Matrix4().makeTranslation(0,ARM,GRIP))
@@ -191,25 +222,32 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   }
   function strokeTick(dt) {
     if(rebound) {
-      const r=rebound; r.time+=dt; r.out+=r.v*dt;
-      poseAxe([r.nose[0]+r.side*r.out,r.nose[1],r.nose[2]],r.side,0);
-      if(r.time>.3) {rebound=null; axe.visible=false;}
+      const r=rebound; r.time+=dt;
+      const q=Math.min(1,r.time/r.span), e=1-(1-q)**2, to=[r.side*built.radius,0,r.nose[2]];
+      poseAxe(r.nose.map((v,k)=>v+(to[k]-v)*e),r.side,REST*e);
+      if(q===1) {rebound=null; rest={side:r.side,z:r.nose[2]}; restAxe();}
       redraw();
     }
-    if(!stroke) return;
-    const s=stroke, fall=2*BACK*ARM/s.speed;
+    if(!stroke) {restAxe(dt); return;}
+    // One movement: the axe is drawn back as the computation advances, and
+    // comes down once it is complete.
+    const s=stroke;
     s.time+=dt;
     let back;
-    if(s.time<LIFT) {const q=s.time/LIFT; back=BACK*q*q*(3-2*q);}
-    else {
-      if(s.drop===null) {
-        if(s.over) {s.drop=0; status("swing");}
-        else {back=BACK; if(!s.told) {s.told=true; status("waiting");}}
-      } else s.drop+=dt;
-      if(s.drop!==null) {
-        if(s.drop>=fall) return land();
-        back=BACK*(1-(s.drop/fall)**2);
+    if(s.drop===null) {
+      const want=s.over?BACK:BACK*(.65+.3*share);
+      s.top+=(want-s.top)*(1-Math.exp(-6*dt));
+      const q=Math.min(1,s.time/LIFT);
+      back=s.from=REST+(s.top-REST)*q*q*(3-2*q);
+      if(q===1) {
+        if(s.over && s.top>.97*BACK) {s.drop=0; status("swing");}
+        else if(!s.over && !s.told) {s.told=true; status("waiting");}
       }
+    } else {
+      s.drop+=dt;
+      const fall=2*s.from*ARM/s.speed;
+      if(s.drop>=fall) return land();
+      back=s.from*(1-(s.drop/fall)**2);
     }
     axe.visible=true;
     poseAxe(s.nose,s.side,back);
@@ -218,7 +256,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   // Impact. The blow lasts 4 to 10 ms, less than a frame of the screen: its
   // whole effect shows at once.
   function land() {
-    const {items,side}=stroke, frames=items.filter(m=>m.type==="frame"), end=frames[frames.length-1];
+    const {items}=stroke, frames=items.filter(m=>m.type==="frame"), end=frames[frames.length-1];
     stroke=null;
     record={items,own:[]};
     setMesh(items.filter(m=>m.type==="mesh").pop());
@@ -227,12 +265,15 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
       if(m.type==="chips") for(const c of m.chips) keepChip(c);
       else if(m.type==="done") {
         done(m);
-        if(m.state!=="stuck") leave(m.nose,side,Math.max(.5,m.vz));
       } else if(m.type==="after") after(m);
     }
     el("fell-replay").disabled=false;
   }
-  function leave(nose,side,v) {rebound={nose,side,v,time:0,out:0}; axe.visible=true;}
+  // Back to the held position, starting at the speed the axe leaves with.
+  function leave(nose,side,v) {
+    rebound={nose,side,time:0,span:Math.max(.15,Math.min(.5,2*REST*ARM/v))};
+    axe.visible=true;
+  }
   function keepChip(c) {const b=chipBody(c); chips.push(b); record?.own.push(b); return b;}
 
   // The last blow again, slowed down to four seconds.
@@ -245,7 +286,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     replay={i:0,time:0,rate:total/4,mesh,x,kept:[el("fell-depth").textContent]};
     el("fell-replay").disabled=true;
     status(...lastStatus);
-    ghost.visible=false;
+    mark.visible=false;
   }
   function replayTick(dt) {
     if(!replay) return;
@@ -257,7 +298,6 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
       if(m.type==="mesh") setMesh(m);
       else if(m.type==="frame") shown=m;
       else if(m.type==="chips") for(const c of m.chips) keepChip(c);
-      else if(m.type==="after") for(const c of m.chips) keepChip(c);
       r.i++;
     }
     if(shown) {draw(shown.x,shown); set("clock",t("axeClock",{ms:num(shown.time*1e3,2)})); set("fell-depth",num(Math.max(0,shown.depth)*1e3,1)+" mm");}
@@ -269,12 +309,12 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     set("fell-depth",r.kept[0]);
     el("fell-replay").disabled=false;
     status(...lastStatus);
-    placeGhost();
+    placeAim();
   }
 
   function newTree() {
     worker.postMessage({type:"stop"});
-    state="building"; fallen=null; pulling=null; stroke=rebound=record=replay=null; el("fell-replay").disabled=true; chips.forEach(c=>root.remove(c.mesh)); chips=[];
+    state="building"; fallen=null; pulling=null; stroke=rebound=record=replay=rest=null; el("fell-replay").disabled=true; load(null); chips.forEach(c=>root.remove(c.mesh)); chips=[];
     if(trunkMesh) {root.remove(trunkMesh); trunkMesh=null;}
     x=null; mesh=null; last=null;
     worker.postMessage({type:"build",...treeSettings()});
@@ -282,18 +322,18 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     energyRows(null);
     for(const id of ["fell-depth","fell-peak","fell-need"]) set(id,"–");
     home();
-    placeGhost();
+    placeAim();
   }
   function chop() {
     if(state!=="ready" || !aim || replay) return;
     state="running"; rebound=null;
     makeAxe();
     if(engine==="fellGpu") {
-      stroke={items:[],over:false,told:false,time:0,drop:null,speed:value("fell-speed"),side:aim.side,nose:[aim.side*built.radius,0,aim.z]};
+      stroke={items:[],over:false,told:false,time:0,drop:null,top:.65*BACK,from:REST,speed:value("fell-speed"),side:aim.side,nose:[aim.side*built.radius,0,aim.z]};
       status("swing");
     } else status("running",0);
     worker.postMessage({type:"chop",axe:axeSettings(),z:aim.z,side:aim.side});
-    placeGhost();
+    placeAim();
   }
   function done(m) {
     blows++;
@@ -315,21 +355,20 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
       el("fell-result").dataset.state="";
       set("fell-result-text",t("fellResultOut",{mm:num(m.deepest*1e3,0),v:num(Math.max(0,m.vz),1)}));
       status("settling");
+      leave(m.nose,m.side,Math.max(.5,m.vz));
     }
   }
   function after(m) {
     x=m.x;
-    for(const c of m.chips) keepChip(c);
     set("fell-lost",num(m.lost.mass*1e3,0)+" g");
     if(m.fallen.length) set("fell-result-text",el("fell-result-text").textContent+" · "+t("fellResultChips",{n:m.fallen.length,g:num(m.fallen.reduce((a,w)=>a+w,0)*1e3,0)}));
     deepest=m.notch;
     set("fell-notch",num(deepest*1e3,0)+" mm");
-    if(axe && !rebound) axe.visible=false;
     draw(x,null);
     showSection(m.section);
     if(m.section.falls) startFall(m.section);
     else {state="ready"; status("ready");}
-    placeGhost();
+    placeAim();
   }
   function showSection(s) {
     set("fell-hold",num(Math.min(999,s.ratio*100),s.ratio<.1?1:0)+" %");
@@ -391,7 +430,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   function startFall(s) {
     const H=built.tree.height, lean=built.tree.lean*Math.PI/180;
     fallen={z:s.z,hinge:s.hinge,side:s.fall,angle:0,rate:0,lean,H,transform:null,time:0};
-    state="fallen";
+    state="fallen"; rebound=null; load(null);
     el("fell-result").dataset.state="split";
     set("fell-result-text",t("fellResultFall",{n:blows,g:num(0,0)}));
     status("fallen");
@@ -506,7 +545,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   canvas.addEventListener("pointermove",e=>{
     if(!active || state!=="ready") return;
     const p=barkPoint(e);
-    if(p && (!aim || p.z!==aim.z || p.side!==aim.side)) {aim=p; labels(); placeGhost();}
+    if(p && (!aim || p.z!==aim.z || p.side!==aim.side)) {aim=p; labels(); placeAim();}
   });
 
   function labels() {
@@ -552,15 +591,15 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     if(!worker) {startWorker(); wire(); labels(); makeAxe(); newTree();}
     set("help",t("fellHelp"));
     home();
-    placeGhost();
+    placeAim();
   }
   function hide() {
     if(active) {controls.maxDistance=13; cursor.clear();}
-    active=root.visible=false; pulling=null; set("clock","");
+    active=root.visible=false; pulling=null; load(null); set("clock","");
   }
   function tick(dt) {
     if(!active) return;
-    if(cursor.update()) placeGhost();
+    if(cursor.update()) placeAim();
     pullTick(dt); strokeTick(dt); replayTick(dt); chipTick(replay?Math.min(dt,.05)*replay.rate:dt); fallTick(dt);
   }
   function relabel() {

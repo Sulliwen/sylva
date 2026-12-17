@@ -319,13 +319,13 @@ export class GpuTrunk {
   }
   // Bring the wood to rest without the head: viscous damping close to
   // critical for the first bending mode of the segment.
-  async relax(steps=800,keep=.972) {
+  async relax(steps=800,keep=.972,tick=null) {
     this.loaded=false;
     const T=this.trunk; let left=steps;
     while(left>0) {
       this.load({keep,steps:left});
-      let h; do h=await this.run(Math.min(100,left)); while(!h.flag);
-      h=await this.run(0,true); this.state(h); left-=h.s[11];
+      let h; do {h=await this.run(Math.min(100,left)); tick?.(1-(left-h.s[11])/steps);} while(!h.flag);
+      h=await this.run(0,true); this.state(h); left-=h.s[11]; tick?.(1-left/steps);
       if(h.ids.length) this.change(h);
     }
     T.v.fill(0,0,3*T.nodes); T.updateKinetic(); T.referenceEnergy=T.total();

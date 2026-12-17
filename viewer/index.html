@@ -92,6 +92,9 @@ body[data-mode="fell"] .screen{background:linear-gradient(#a9c3cf,#d9e3dc 55%,#c
 #fell-result[data-state=split]{background:#e3f4ec;color:#12684f}#fell-result[data-state=stuck]{background:#fff0dd;color:#883a13}
 #fell-kinetic{font-size:12px;color:#17594c;margin:-4px 0 12px;font-weight:600}#fell-aim{font-size:12px;color:var(--muted);margin:0 0 10px}
 #fell-info{display:grid;grid-template-columns:repeat(4,1fr);margin-top:14px}#fell-info div{padding:0 1.65vw;border-right:1px solid var(--border);font-size:13px;color:var(--muted)}#fell-info div:last-child{border:0}#fell-info strong{display:block;font-size:22px;color:var(--ink,#1d2b2a);margin-top:3px;font-variant-numeric:tabular-nums}
+#fell-load{position:fixed;left:0;right:0;bottom:0;height:26px;z-index:20;background:#10252aee;pointer-events:none}#fell-load[hidden]{display:none!important}
+#fell-load i{position:absolute;left:0;top:0;bottom:0;width:0;background:#147565;transition:width .2s linear}#fell-load[data-over="1"] i{background:#1f9d78}
+#fell-load span{position:absolute;inset:0;text-align:center;font:600 12px/26px inherit;font-size:12px;line-height:26px;color:#fff;font-variant-numeric:tabular-nums}
 #fell-hold[data-warn="1"]{color:#a3361a}
 @media(max-width:560px){#fell-info{grid-template-columns:1fr 1fr;gap:10px 0}}
 body[data-mode="axe"] .screen{background:radial-gradient(ellipse at 48% 42%,#35545b,#192f36 69%,#12282f)}
@@ -200,6 +203,7 @@ body[data-mode="live"] #title{font-size:19px}
 <select id="pace" aria-label="Vitesse de simulation" data-i18n-aria="pace"><option value="0.1">× 0,1</option><option value="0.35">× 0,35</option><option value="1" selected>× 1</option></select>
 <button id="renew" data-i18n="newPanel">↺ Panneau neuf</button>
 </div>
+<div id="fell-load" class="fell" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-i18n-aria="fellLoadNext" hidden><i></i><span></span></div>
 <div class="tools fell" id="fell-tools" role="group" aria-label="Interaction" data-i18n-aria="interaction">
 <button id="fell-chop" data-i18n="fellChop">Frapper</button><button id="fell-pull-button" disabled data-i18n="fellPull">Retirer la hache (maintenir)</button><button id="fell-replay" disabled data-i18n="fellReplay">↶ Revoir au ralenti</button><button id="fell-new" data-i18n="fellNew">↺ Arbre neuf</button>
 <span id="fell-status" role="status" style="font-size:13px;color:var(--muted);margin-left:8px"></span>

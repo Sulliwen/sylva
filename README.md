@@ -64,7 +64,7 @@ Le calcul reprend la loi orthotrope du moteur C++ : écrouissage en écrasement,
 
 ## Abattage : couper un tronc
 
-Le bouton **Abattage** ouvre le pied d’un épicéa vert. Le calcul porte sur 50 cm de tronc encastré en haut et en bas ; le reste de l’arbre n’est qu’affiché. Le curseur devient une hache là où un clic frappe ; ailleurs, une main indique que glisser tourne la vue. Survoler le tronc entre 18 et 32 cm de haut place la lame, en transparence, sur un plan horizontal, par pas de 10 mm. **Frapper** lance le coup à cet endroit, du côté visé. Le coup est calculé en arrière-plan et s’affiche au ralenti.
+Le bouton **Abattage** ouvre le pied d’un épicéa vert. Le calcul porte sur 50 cm de tronc encastré en haut et en bas ; le reste de l’arbre n’est qu’affiché. Le curseur devient une hache là où un clic frappe ; ailleurs, une main indique que glisser tourne la vue. Survoler le tronc entre 18 et 32 cm de haut place la lame, marquée d’un trait sur l’écorce, sur un plan horizontal, par pas de 10 mm. **Frapper** lance le coup à cet endroit, du côté visé. Le coup est calculé en arrière-plan et s’affiche au ralenti.
 
 | Réglage | Plage | Défaut |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ Aucune mesure publiée ne donne la vitesse d’une hache d’abattage. 9,6 m/s e
 
 Après chaque coup, si la hache reste **plantée**, maintenir **Retirer la hache** applique une force croissante jusqu’à la traction maximale. Le bois détaché de la souche et du tronc tombe en copeaux, retirés du calcul ; leur énergie est comptée dans « matière enlevée ». Le bois revient ensuite au repos. Le bandeau indique la profondeur de la dernière coupe, celle de l’entaille, la masse enlevée et la part de la charnière sollicitée. Quand le moment du poids de l’arbre dépasse la capacité plastique de la section restante, l’arbre tombe en pivotant sur la charnière.
 
-Avec WebGPU (Chrome ou Edge à jour), l’impact se joue à sa vitesse réelle. Un coup demande 2 à 6 s de calcul sur une GTX 1060, pour 4 à 10 ms de choc : il est donc calculé d’avance, dès que la lame est placée, sur une copie du tronc. Au clic, la hache s’arme et frappe en 0,6 s. Si le calcul n’est pas fini, elle attend levée. Changer de visée ou de réglage relance la préparation. « Revoir au ralenti » rejoue le dernier coup en quatre secondes.
+Avec WebGPU (Chrome ou Edge à jour), l’impact se joue à sa vitesse réelle. Un coup demande 2 à 6 s de calcul sur une GTX 1060, pour 4 à 10 ms de choc : il est donc calculé d’avance, dès que la lame est placée, sur une copie du tronc. Au clic, la hache s’arme, frappe une fois et revient en garde, en 0,6 s jusqu’à l’impact. Si le calcul n’est pas fini, elle s’arme à mesure qu’il avance. Une barre en bas de la fenêtre indique la part calculée, estimée d’après le ralentissement de la tête puis le relâchement du bois. Changer de visée ou de réglage relance la préparation. « Revoir au ralenti » rejoue le dernier coup en quatre secondes.
 
 Quand la hache reste plantée, maintenir le clic dessus (ou le bouton « Retirer la hache ») : la traction monte jusqu’à la libérer, puis on peut frapper de nouveau.
 
