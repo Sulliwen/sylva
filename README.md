@@ -1,6 +1,6 @@
 # Sylva 0.4.0 · Bac à sable et dynamique du bois
 
-**[Ouvrir Sylva](runs/sylva.html)** dans un navigateur récent avec WebGL 2 et `DecompressionStream`. Le HTML autonome contient le bac à sable et les six essais. Il fonctionne hors ligne sans serveur. Pour le déplacer sur un autre ordinateur, seul ce fichier est nécessaire.
+**[Ouvrir Sylva](runs/sylva.html)** dans un navigateur récent avec WebGL 2 et `DecompressionStream`. Le HTML autonome contient le bac à sable, le fendage à la hache, l’abattage et les six essais. Le fendage demande aussi les Web Workers. Il fonctionne hors ligne sans serveur. Pour le déplacer sur un autre ordinateur, seul ce fichier est nécessaire.
 
 ## Bac à sable
 
@@ -39,6 +39,50 @@ La tête en acier de 50 mm de diamètre pèse par défaut environ 0,99 kg dans l
 Les pourcentages de rigidité et de résistance multiplient les paramètres du modèle réduit. Le réglage des fibres modifie à la fois le veinage et les propriétés des liaisons. Une compression peut raccourcir les fibres de façon permanente. L’endommagement croît jusqu’à la suppression de la liaison. La flèche est le déplacement transversal maximal en valeur absolue de la face avant encore reliée aux fixations. La masse détachée compte les points déconnectés des deux supports.
 
 Les valeurs du direct sont **qualitatives**. Le modèle privilégie le temps de réponse, avec une rigidité réduite, un amortissement numérique et une vitesse bornée. La gravité ne s’applique qu’aux fragments libres. Le plateau limite leur déplacement et les collisions entre fragments ne sont pas résolues. Les comparaisons expérimentales du moteur C++ concernent les calculs hors ligne.
+
+## Hache : fendre une bûche
+
+Le bouton **Hache** ouvre une bûche d’épicéa posée debout sur un billot. Survoler le dessus de la bûche place le plan de la lame, en vert. Cliquer frappe à cet endroit, comme **Frapper**. Le coup est calculé en arrière-plan et s’affiche au ralenti à mesure. L’horloge indique le temps simulé.
+
+| Réglage | Plage | Défaut |
+| --- | --- | --- |
+| **Masse de la tête** | 1 à 3,5 kg | 2 kg |
+| **Vitesse à l’impact** | 3 à 14 m/s | 9,6 m/s, moyenne mesurée par Päivinen et Heinimaa (2009) |
+| **Angle du tranchant** | 20 à 60° | 30° |
+| **Frottement acier-bois** | 0,10 à 0,50 | 0,25 |
+| **Diamètre**, **Longueur** | 10 à 30 cm, 15 à 40 cm | 18 cm, 25 cm |
+| **Écart au cœur** | 0 à 80 % du rayon | 0 |
+| **Précision du maillage** | Rapide, Fine, Très fine | Rapide |
+
+Avec les valeurs initiales, le coup apporte 92 J et fend la bûche en 2 ms environ. Un coup trop faible laisse la hache **coincée**. Frapper de nouveau reprend la bûche dans son état, fissures comprises. Un tranchant de 30° avec un frottement de 0,25 n’est pas autobloquant : les lèvres comprimées peuvent repousser la hache, qui **rebondit**. Après la rupture, les morceaux tombent en corps rigides sur le billot ou au sol. **Revoir** rejoue le coup puis la chute. **Bûche neuve** recommence avec les réglages en cours. Changer le diamètre, la longueur ou la précision crée une bûche neuve.
+
+Le panneau de droite répartit l’énergie du coup entre fissuration, écrasement du bois (sous le tranchant et sur les joues), frottement, mouvement du bois, énergie élastique, énergie restant dans la hache, viscosité et billot. **Écart du bilan** est l’erreur numérique de conservation. **Données CSV** exporte le relevé du coup : temps, pénétration, efforts vertical et latéral sur la tête, vitesse, surface fissurée, nombre de morceaux et énergies.
+
+Un coup prend de 10 à 30 s en précision **Rapide** selon l’ordinateur, quelques minutes en **Fine** et davantage en **Très fine**.
+
+Le calcul reprend la loi orthotrope du moteur C++ : écrouissage en écrasement, trois branches de relaxation et effet de vitesse. L’orthotropie est cylindrique autour du cœur. Les fissures sont cohésives et insérées par dédoublement des nœuds. Leur front avance selon le taux de restitution d’énergie, mesuré par fermeture virtuelle de fissure (VCCT) avec le critère mixte de Wu. La hache est un coin rigide à deux translations, avec frottement de Coulomb et résistance du tranchant. Voir [la validation du fendage](docs/validation.md#fendage-à-la-hache) pour les vérifications, la comparaison expérimentale et les limites.
+
+## Abattage : couper un tronc
+
+Le bouton **Abattage** ouvre le pied d’un épicéa vert. Le calcul porte sur 50 cm de tronc encastré en haut et en bas ; le reste de l’arbre n’est qu’affiché. Survoler le tronc entre 18 et 32 cm de haut place la lame, en vert, sur un plan horizontal, par pas de 10 mm. **Frapper** lance le coup à cet endroit, du côté visé. Le coup est calculé en arrière-plan et s’affiche au ralenti.
+
+| Réglage | Plage | Défaut |
+| --- | --- | --- |
+| **Masse de la tête** | 1 à 2,5 kg | 1,6 kg, hache d’abattage |
+| **Vitesse à l’impact** | 5 à 16 m/s | 11 m/s |
+| **Angle du tranchant** | 18 à 45° | 25° |
+| **Frottement acier-bois** | 0,10 à 0,70 | 0,40 |
+| **Traction maximale du bûcheron** | 200 à 3 000 N | 1 200 N |
+| **Diamètre**, **Hauteur de l’arbre**, **Inclinaison** | 12 à 26 cm, 6 à 25 m, 0 à 10° | 18 cm, 14 m, 3° |
+| **Précision du maillage** | Rapide, Fine | Rapide |
+
+Aucune mesure publiée ne donne la vitesse d’une hache d’abattage. 9,6 m/s est la moyenne mesurée au fendage (Päivinen et Heinimaa, 2009). Le frottement acier-bois augmente avec l’humidité (McKenzie et Karpovich, 1968) : 0,4 est un ordre de grandeur pour du bois vert.
+
+Après chaque coup, si la hache reste **plantée**, maintenir **Retirer la hache** applique une force croissante jusqu’à la traction maximale. Le bois détaché de la souche et du tronc tombe en copeaux, retirés du calcul ; leur énergie est comptée dans « matière enlevée ». Le bois revient ensuite au repos. Le bandeau indique la profondeur de la dernière coupe, celle de l’entaille, la masse enlevée et la part de la charnière sollicitée. Quand le moment du poids de l’arbre dépasse la capacité plastique de la section restante, l’arbre tombe en pivotant sur la charnière.
+
+Un coup demande de 1,5 à 3 min sur un processeur courant, le retour au repos 10 à 20 s de plus. Abattre un arbre demande des centaines de coups : le bac à sable sert à étudier quelques coups, pas à abattre l’arbre entier. Voir [la validation de l’abattage](docs/validation.md#abattage) pour le modèle, les résultats et les limites.
+
+La démo [Arbres](demos/arbres/index.html) propose le marteau et la hache. Sa hache utilise une loi d’énergie ajustée sur ces calculs, en temps réel.
 
 ## Essais enregistrés
 
@@ -105,7 +149,7 @@ python3 tools/pack.py runs/mon-panneau -o runs/mon-panneau.html
 node viewer/check.mjs runs/mon-panneau.html
 ```
 
-On peut passer plusieurs dossiers à `pack.py`. Si la démo a déjà été générée et que les sources JS sont inchangées, sauter la commande npm. Pour tester dans un vrai navigateur, lancer `(cd viewer && CHROMIUM=/chemin/vers/chromium npm test)` après avoir créé la démo. Le test Playwright vérifie les interactions du bac à sable et des essais, le format mobile et le téléchargement CSV. La commande `(cd viewer && npm run check)` teste la dynamique et la géométrie des deux modes dans Node.js sans navigateur.
+On peut passer plusieurs dossiers à `pack.py`. Si la démo a déjà été générée et que les sources JS sont inchangées, sauter la commande npm. Pour tester dans un vrai navigateur, lancer `(cd viewer && CHROMIUM=/chemin/vers/chromium npm test)` après avoir créé la démo. Le test Playwright vérifie les interactions du bac à sable et des essais, le format mobile et le téléchargement CSV. La commande `(cd viewer && npm run check)` teste la dynamique et la géométrie des deux modes dans Node.js sans navigateur, puis le modèle de fendage (environ 40 s). `(cd viewer && node split-check.mjs --full)` ajoute la convergence en maillage et les essais de Warguła et al. (compter une heure).
 
 Chaque répertoire de résultats correspond à un seul calcul. Utiliser des dossiers différents pour deux simulations concurrentes. Un nouveau calcul réussi dans le même dossier remplace les sorties précédentes. Les fichiers `.part` sont des écritures inachevées.
 

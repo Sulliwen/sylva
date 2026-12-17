@@ -55,3 +55,108 @@ Le premier script recalcule les ajustements sans modifier les paramètres du mot
 - **Plaque en console.** [Ducceschi et coll., Applied Acoustics 220, tableaux 11 à 14](https://cris.unibo.it/retrieve/061f7404-0b19-49e6-bb29-ed170cb167b1/1-s2.0-S0003682X24001002-main.pdf#page=12). L’assemblage Python utilise la tangente de l’élément C++ au repos. Sur les six fréquences de flexion, l’écart relatif absolu moyen passe de 3,19 % pour 6 × 12 × 1 éléments à 1,33 % pour 24 × 48 × 4. Les constantes du matériau sont issues de l’identification sur la plaque.
 - **Amortissement.** [Merhar et Moutou Pitti, Forests 16, 1055](https://www.mdpi.com/1999-4907/16/7/1055). Les deux poids rapides sont ajustés sur les six valeurs à 76 % d’humidité relative. L’écart quadratique moyen (RMSE) sur le taux d’amortissement vaut 0,000339 à 76 % et 0,001481 sur la série à 44 %. Le modèle n’adapte pas ses propriétés à l’humidité.
 - **Ouverture d’une double poutre en porte-à-faux (DCB).** Le calcul quasi statique utilise la loi cohésive exportée et un solveur séparé du calcul transitoire. Les pics des trois maillages valent 117,06, 116,69 et 116,61 N. Ce contrôle mesure la sensibilité numérique, sans référence expérimentale de rupture associée.
+
+## Fendage à la hache
+
+Le mode **Hache** calcule le coup dans le navigateur, en JavaScript, dans un Web Worker (`viewer/split/`).
+
+### Modèle
+
+- **Bois.** Les sources `law.js` et `hex8.js` portent `material.cpp` et `hex.cpp`. Au moment du portage, l’écart relatif maximal avec le C++ valait 4 × 10⁻¹³ sur un cas qui écrase, relaxe et rompt une interface. Le noyau rapide `kernel.js` est vérifié contre ce portage à chaque `npm run check` (écart de 2 × 10⁻¹⁶). L’épicéa garde les paramètres du moteur : 450 kg/m³, E_L = 12 GPa, E_R = 0,83 GPa, E_T = 0,55 GPa, traction transverse de 2,75 MPa (R) et 3,28 MPa (T), G_I = 240 J/m².
+- **Bûche.** Des hexaèdres sont alignés sur le plan de la lame. Le maillage est raffiné près de ce plan et vers la face frappée. Une cellule est retenue si son centre est dans le cercle. L’orthotropie est cylindrique : R part du cœur, T est tangentielle et L suit l’axe. L’écorce lissée n’existe qu’à l’affichage. Le calcul voit un contour en escalier.
+- **Fissures.** Les interfaces cohésives sont extrinsèques, avec dédoublement des nœuds, comme dans le moteur. Une maille de 4 à 12 mm ne résout pas la zone cohésive de l’épicéa fendu le long du fil, de l’ordre de 1 à 3 cm. Le critère en contrainte moyenne sous-estime alors fortement la contrainte en pointe. Au premier essai, la fissure s’arrêtait à 2 ou 3 cm alors qu’un calcul de poutres prévoit la rupture complète. Le front avance donc aussi selon le taux de restitution d’énergie, mesuré par fermeture virtuelle de fissure (VCCT : Rybicki et Kanninen, 1977 ; Krueger, Appl. Mech. Rev. 57, 2004). La force qui retient chaque nœud du front et l’ouverture d’une maille en arrière, corrigée de la différence de taille, donnent G_I, G_II et G_III. La face s’ouvre quand le critère mixte de Wu (1967) est atteint : √(G_I/G_Ic) + G_II/G_IIc + G_III/G_IIIc ≥ 1. Elle devient alors cohésive, et l’énergie de rupture reste dissipée par la loi d’interface. Quand le front atteint une surface libre et que les points d’intégration en retrait sont rompus, le ligament restant, de surface nulle, est séparé.
+- **Hache.** La tête est un coin rigide de 2 kg par défaut, à deux translations (x, z). Son tranchant arrondi mesure 0,3 mm de rayon, son angle va par défaut à 40°, comme une hache à fendre, et sa largeur est plafonnée à 50 mm. Le contact par pénalisation est amorti, avec frottement de Coulomb (μ = 0,25 acier-bois). Un tranchant de 0,3 mm ne peut pas être maillé. Les faces du plan de lame s’ouvrent donc quand l’arête les atteint. Deux mécanismes compensent :
+  - les lèvres ne touchent alors que la joue de leur côté, sans saut d’énergie ;
+  - là où la fissure n’a pas devancé l’arête, celle-ci écrase le bois de bout sur sa largeur projetée 2r·cos(α/2), à la contrainte d’écrasement longitudinale. C’est le terme d’arête des modèles de coupe (Atkins, *The Science and Engineering of Cutting*, 2009), appliqué comme une impulsion dissipative entre la tête et le bois.
+- **Pas de temps.** Le pas stable est estimé par itération de puissance sur la plus grande valeur propre du système, cellules, interfaces et nœuds compris : Δt = 0,6 × 2/√λ. L’ancienne borne par cellule était deux fois plus prudente. Les paires de cellules voisines par une face sont exclues de la recherche de collisions, puisque leur contact est déjà traité par l’interface. Le coup par défaut est environ deux fois plus rapide, et les résultats restent à moins de 3 % (tableau ci-dessous).
+- **Billot.** Appui unilatéral par pénalisation, avec frottement de 0,5. Sous 2 mm, il arrête la tête et absorbe son énergie, comptée dans « billot ».
+- **Après la rupture.** Le calcul continue 1,5 ms. Chaque morceau devient ensuite un corps rigide (masse, inertie, vitesse et rotation tirées des nœuds) qui tombe sur le billot ou au sol. Les contacts entre morceaux et avec la hache sont ignorés pendant la chute.
+
+### Vérifications
+
+`(cd viewer && node split-check.mjs)` contrôle :
+
+- la parité du noyau ;
+- le bilan du coup par défaut ;
+- la rupture par défaut et l’absence de rupture à 4 m/s.
+
+L’option `--full` ajoute les deux tableaux suivants. Coup de 2 kg à 9,6 m/s (92 J) sur une bûche d’épicéa de 18 × 25 cm, lame au cœur :
+
+| Maillage | Cellules | Tranchant 40° | Pénétration | Fissuration | Écrasement | Frottement | Écart du bilan |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Rapide | 1 320 | fendue à 1,69 ms | 7,7 mm | 10,3 J | 17,8 J | 41,4 J | −0,09 J |
+| Fine | 2 688 | fendue à 2,33 ms | 7,2 mm | 12,3 J | 25,3 J | 40,7 J | −0,41 J |
+| Très fine | 5 880 | fendue à 2,44 ms | 9,0 mm | 12,5 J | 30,6 J | 39,6 J | −0,24 J |
+
+L’énergie de fissuration approche G_I × surface du plan, soit 240 J/m² × 0,045 m² = 10,8 J. Le frottement prend un peu moins de la moitié du travail. Pour un coin de demi-angle α avec frottement μ, la part théorique vaut μ cos α / (sin α + μ cos α) : 39 % à 40° et 48 % à 30°.
+
+Le coup est proche du seuil de fendage. À 30°, la bûche se fend avec les maillages Rapide et Fine mais pas avec le maillage Très fin. Dans ce dernier cas, la fissure s’arrête à environ 50 cm², le bois des lèvres s’écrase davantage et la hache est repoussée. L’issue d’un coup près du seuil dépend donc encore du maillage. L’écrasement augmente avec la finesse, car le maillage résout mieux l’enfoncement local sous les joues.
+
+### Comparaison expérimentale
+
+Warguła et coll. ont enfoncé une lame dans des cubes de 20 mm de pin sylvestre, à 8,7 % d’humidité et 450 kg/m³ (Eur. J. Wood Prod. 80, 2022, doi:10.1007/s00107-022-01878-4). La lame mesure 20 mm de long et 10 mm d’épaisseur. Elle attaque le bois de bout dans le sens des fibres. Le plan de fendage est radial (cas C) ou tangentiel (cas D). Le calcul reprend cette géométrie avec l’épicéa du moteur, une maille de 2 mm, un rayon d’arête de 0,1 mm et μ = 0,25 comme dans l’article, à 1 m/s au lieu de 0,02 mm/s (une onde traverse le cube en 4 µs).
+
+| Angle | Cas | Modèle | Mesure (lue sur les figures) |
+| --- | --- | ---: | ---: |
+| 30° | C | 389 N | environ 720 N |
+| 30° | D | 369 N | environ 620 N |
+| 60° | C | 785 N | environ 900 N |
+| 60° | D | 739 N | environ 900 N |
+
+Les tendances sont reproduites : l’effort croît avec l’angle et le cas C dépasse légèrement le cas D. Les éprouvettes se fendent en deux. Le modèle sous-estime l’effort de 13 à 46 %, surtout pour la lame fine. L’essentiel de l’écart concerne la montée en effort avant la rupture : le modèle atteint son pic vers 2,2 à 2,5 mm, l’essai vers 1,5 à 1,8 mm. Plusieurs causes sont possibles, sans hiérarchie établie :
+
+- le pin sec est plus résistant que l’épicéa à 12 % du moteur ;
+- l’arête réelle est inconnue ;
+- un cube de 10 mailles de côté est grossier ;
+- le contact lame-bois est simplifié.
+
+Aucun paramètre n’a été recalé sur ces essais.
+
+### Limites
+
+- La fissure principale suit un plan du maillage, celui de la lame. Les autres fissures suivent les faces des cellules. La bûche est homogène, sans nœuds, gerces de séchage, ni gradient d’humidité ou de bois de cœur. Une bûche réelle fendue de séchage cède plus facilement.
+- La tête ne tourne pas et ne subit ni manche ni poignet. Son profil est un coin plan, plafonné en largeur, sans joues bombées.
+- Le billot est un appui pénalisé, faiblement amorti, sans propagation d’ondes. La chute des morceaux est un calcul de corps rigides simplifié.
+- Les valeurs sont des sorties de simulation. Elles aident à comparer des réglages, pas à certifier un outil.
+
+## Abattage
+
+Le mode **Abattage** reprend le noyau du fendage (`viewer/split/fell.js`, `fell-worker.js`). La lame attaque le tronc en travers des fibres.
+
+### Modèle
+
+- **Tronc.** C’est un cylindre de 18 cm de diamètre par défaut et de 50 cm de haut, encastré à ses deux extrémités. Le maillage est raffiné près de la zone de coupe, entre 18 et 32 cm de haut. Les plans de coupe sont des plans de faces horizontaux, tous les 10 mm. Le niveau Rapide compte environ 8 000 cellules, avec un pas de temps voisin de 1,1 µs.
+- **Bois vert.** L’épicéa du moteur est à 12 % d’humidité. Les rapports bois vert / bois à 12 % du *Wood Handbook* (FPL-GTR-282, 2021, tableau 5-3) donnent 750 kg/m³ avec l’eau libre, des rigidités × 0,79, un écrasement × 0,48 et des résistances en traction × 0,65 (transverse) et × 0,8 (long).
+- **Hache.** La tête est un coin rigide à deux translations, dans un repère tourné : le tranchant est horizontal, la tête avance vers le cœur et peut glisser verticalement. Hache d’abattage par défaut : 1,6 kg, tranchant de 25°, 90 mm, rayon d’arête de 0,3 mm. Le terme d’arête d’Atkins utilise ici l’écrasement transverse, puisque l’arête coupe les fibres de travers. Le poids de la tête est appliqué.
+- **Retrait.** Il passe par une force imposée sur la tête, opposée à l’avance. La force nécessaire est estimée à partir des efforts de contact : Σ N (n·b + μ √(1 − (n·b)²)), plus le poids.
+- **Perte de matière.** Les morceaux qui ne tiennent plus à aucun nœud encastré deviennent des copeaux. Leurs cellules sont retirées du calcul par érosion, et leurs énergies sont comptées dans « matière enlevée ». Entre deux coups, un amortissement cinétique (Cundall) ramène le bois au repos ; l’énergie retirée est comptée dans « retour au repos ».
+- **Chute.** Pour chaque plan, la section restante est traitée comme une charnière plastique. Le côté de chute travaille à l’écrasement longitudinal, l’autre à la traction longitudinale, et l’axe neutre équilibre le poids. L’arbre tombe quand le moment de son poids, excentré par l’inclinaison et le centre de gravité, dépasse le moment plastique. L’arbre affiché est un corps rigide qui pivote sur la charnière.
+
+### Résultats
+
+Calculs en Node, niveau Rapide, tronc de 20 cm, épicéa vert, hache d’abattage, μ = 0,4, coups répétés dans la même entaille. Les coups à 14 m/s précèdent les dernières corrections du contact :
+
+| Vitesse | Énergie | Coup 1 | Coup 2 | Coup 3 | Vitesse de rejet |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 m/s | 51 J | 11,5 mm | 16,4 mm | | 1,3 à 2,4 m/s |
+| 11 m/s | 97 J | 16,9 mm | 26,5 mm | 36,0 mm | 2,3 à 2,8 m/s |
+| 14 m/s | 157 J | 23,4 mm | 38,6 mm | 51,3 mm | 3,1 m/s |
+
+Le niveau Fin donne 25,5 mm au premier coup à 14 m/s, avec un rejet de 2,5 m/s. Avec μ = 0,6, la hache est encore rejetée, à 2,8 m/s.
+
+**La hache n’est pas retenue dans l’entaille à cette résolution.** Les lèvres comprimées la repoussent après chaque coup, avec 3 à 8 % de l’énergie du coup. Une hache réelle se plante souvent. L’explication la plus probable est numérique : une maille de 10 mm le long du fil ne représente pas la fine couche de bois écrasé qui serre les joues. Le bois des lèvres se cisaille plastiquement avec la tête au lieu de la serrer. Le rejet diminue quand le maillage est affiné, mais ne disparaît pas au niveau Fin. Le cas planté reste géré par le calcul et l’interface (retrait par la force).
+
+Le bilan d’énergie reste à moins de 0,6 J sur ces coups, et à 0,22 J après trois coups dans une entaille puis un quatrième 3 cm plus haut. Une lèvre d’une ancienne entaille, refermée de l’autre côté du plan de la lame, est prise au plan ; sa normale suit le gradient de cette distance, sinon la tête gagnait jusqu’à 7 J en la frôlant. Les copeaux font la taille d’une cellule (1 à 3 g), car la rupture suit les faces du maillage. Deux entailles à 25 et 28 cm libèrent 64 g en quatre coups.
+
+### Loi réduite de la démo Arbres
+
+Un coup complet coûte trop cher pour un jeu. `demos/arbres/chop.js` reprend donc les calculs complets à 8 et 11 m/s sous forme d’une loi d’énergie. Le travail pour passer de la profondeur D₀ à D₁ vaut A (D₁ − D₀) + B (D₁² − D₀²) / 2, avec A = 3,77 kN (arête et coupe) et B = 173 kN/m (joues). La part restituée vaut 0,25. La loi reproduit les cinq coups de calibration à 12 % près au plus (ajustement fait avant la dernière correction du contact, qui a changé les profondeurs de moins de 3 %). Elle reproduit aussi à 6 % près les trois coups à 14 m/s, qui n’ont pas servi à l’ajustement. `node demos/arbres/check.mjs` le vérifie. Le terme de joue est réparti entre les deux lèvres. Une lèvre dont le bois a sauté ne compte plus que sous le fond de l’éclat : une entaille ouverte avance plus vite. Le bois compris entre deux entailles distantes de moins de 7 cm saute en éclat. La chute utilise la même charnière plastique, sur une grille de 4 mm. Les autres essences sont extrapolées par leur masse volumique, sans calcul complet.
+
+Avec cette loi, à 11 m/s, il faut environ 300 coups pour un bouleau de 24 cm, 360 pour un épicéa ou un pin de 30 à 32 cm, et 1 460 pour un chêne de 40 cm. Aucune mesure publiée du nombre de coups n’a été trouvée pour comparer. La hache rejetée et les copeaux de la taille d’une cellule rendent probablement le modèle plus lent qu’un bûcheron.
+
+### Limites
+
+- Un coup coûte de 1,5 à 3 min sur un processeur. Un abattage complet demanderait des heures : il faudrait le calcul sur carte graphique (WebGPU).
+- La coupe suit des plans de faces horizontaux, et la tête ne tourne pas.
+- Le tronc est homogène, sans nœuds, aubier, écorce mécanique ni contreforts racinaires.
+- La charnière est un critère de section plastique, pas un calcul de la chute : pas de rupture progressive de la charnière, de glissement sur la souche ou de fente du tronc (« chaise de barbier »).

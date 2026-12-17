@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild main.js --bundle --minify --outfile=dist/view.js",
-    "check": "node dynamics.mjs && node check.mjs",
+    "build": "esbuild split/worker.js --bundle --minify --format=iife --outfile=dist/split-worker.txt && esbuild split/fell-worker.js --bundle --minify --format=iife --outfile=dist/fell-worker.txt && esbuild main.js --bundle --minify --loader:.txt=text --outfile=dist/view.js",
+    "check": "node dynamics.mjs && node check.mjs && node split-check.mjs",
     "test": "node smoke.mjs"
   },
   "dependencies": {

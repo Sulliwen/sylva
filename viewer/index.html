@@ -83,7 +83,25 @@ hr{border:0;border-top:1px solid var(--border);margin:15px 0}
 .mode-switch #live-mode::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#73867f;margin-right:8px;vertical-align:1px}
 .mode-switch #live-mode[aria-pressed=true]::before{background:#039572}
 #download{margin-left:0}
-body[data-mode="live"] .replay,body[data-mode="replay"] .live{display:none!important}
+#lang{border:1px solid var(--border);font-size:13px;padding:6px 8px;color:var(--muted)}
+body[data-mode="live"] .replay,body[data-mode="replay"] .live,body[data-mode="axe"] .live,body[data-mode="axe"] .replay,body:not([data-mode="axe"]) .axe,body[data-mode="fell"] .live,body[data-mode="fell"] .replay,body:not([data-mode="fell"]) .fell{display:none!important}
+body[data-mode="fell"] .screen{background:linear-gradient(#a9c3cf,#d9e3dc 55%,#cfd8c6)}
+#fell-bench label{font-size:13px;font-weight:520}#fell-bench input[type=range]{display:block;width:100%;margin:2px 0 12px;accent-color:#147565}
+#fell-bench select{width:100%;margin:2px 0 12px}
+#fell-result{padding:9px 11px;margin:4px 0 12px;background:#eef2f1;border-radius:8px;font-size:13px;font-weight:600;color:#40514f}
+#fell-result[data-state=split]{background:#e3f4ec;color:#12684f}#fell-result[data-state=stuck]{background:#fff0dd;color:#883a13}
+#fell-kinetic{font-size:12px;color:#17594c;margin:-4px 0 12px;font-weight:600}#fell-aim{font-size:12px;color:var(--muted);margin:0 0 10px}
+#fell-info{display:grid;grid-template-columns:repeat(4,1fr);margin-top:14px}#fell-info div{padding:0 1.65vw;border-right:1px solid var(--border);font-size:13px;color:var(--muted)}#fell-info div:last-child{border:0}#fell-info strong{display:block;font-size:22px;color:var(--ink,#1d2b2a);margin-top:3px;font-variant-numeric:tabular-nums}
+#fell-hold[data-warn="1"]{color:#a3361a}
+@media(max-width:560px){#fell-info{grid-template-columns:1fr 1fr;gap:10px 0}}
+body[data-mode="axe"] .screen{background:radial-gradient(ellipse at 48% 42%,#35545b,#192f36 69%,#12282f)}
+#axe-bench label{font-size:13px;font-weight:520}#axe-bench input[type=range]{display:block;width:100%;margin:2px 0 12px;accent-color:#147565}
+#axe-bench select{width:100%;margin:2px 0 12px}.note{font-size:12px;color:var(--muted);margin:-7px 0 10px}
+#axe-result{padding:9px 11px;margin:4px 0 12px;background:#eef2f1;border-radius:8px;font-size:13px;font-weight:600;color:#40514f}
+#axe-result[data-state=split]{background:#e3f4ec;color:#12684f}#axe-result[data-state=stuck]{background:#fff0dd;color:#883a13}
+#axe-kinetic{font-size:12px;color:#17594c;margin:-4px 0 12px;font-weight:600}
+#axe-info{display:grid;grid-template-columns:repeat(4,1fr);margin-top:14px}#axe-info div{padding:0 1.65vw;border-right:1px solid var(--border);font-size:13px;color:var(--muted)}#axe-info div:last-child{border:0}#axe-info strong{display:block;font-size:22px;color:var(--ink,#1d2b2a);margin-top:3px;font-variant-numeric:tabular-nums}
+@media(max-width:560px){#axe-info{grid-template-columns:1fr 1fr;gap:10px 0}}
 body[data-mode="live"] .screen{background:radial-gradient(ellipse at 48% 42%,#35545b,#192f36 69%,#12282f)}
 body[data-mode="live"] #viewport{cursor:crosshair}
 body[data-mode="live"] #viewport[data-tool="orbit"],body[data-mode="live"] #viewport[data-tool="grip"]{cursor:grab}
@@ -142,142 +160,225 @@ body[data-mode="live"] #title{font-size:19px}
 <path d="M21 14C28 14 30 23 27 28S17 32 15 26 15 14 21 14Z"/>
 <path d="m22 22 17-11"/>
 </svg>
-<h1>Sylva</h1><p>Essais dynamiques sur bois</p>
-<div class="mode-switch" role="group" aria-label="Mode">
-<button id="live-mode" aria-pressed="true">Bac à sable</button><button id="replay-mode" aria-pressed="false">Essais</button>
+<h1>Sylva</h1><p data-i18n="tagline">Essais dynamiques sur bois</p>
+<div class="mode-switch" role="group" aria-label="Mode" data-i18n-aria="mode">
+<button id="live-mode" aria-pressed="true" data-i18n="sandbox">Bac à sable</button><button id="axe-mode" aria-pressed="false" data-i18n="axeTab">Hache</button><button id="fell-mode" aria-pressed="false" data-i18n="fellTab">Abattage</button><button id="replay-mode" aria-pressed="false" data-i18n="tests">Essais</button>
 </div>
-<button id="download" title="Télécharger le relevé de la simulation">↓ Données CSV</button>
+<select id="lang" aria-label="Langue" data-i18n-aria="language"><option value="fr">Français</option><option value="en">English</option><option value="zh">中文</option></select>
+<button id="download" title="Télécharger le relevé de la simulation" data-i18n-title="downloadTitle" data-i18n="download">↓ Données CSV</button>
 </header>
-<nav class="replay" id="scenes" aria-label="Scénario"></nav>
+<nav class="replay" id="scenes" aria-label="Scénario" data-i18n-aria="scenario"></nav>
 <div class="layout">
 <section class="stage">
 <div class="screen" id="screen">
-<canvas id="viewport" aria-label="Simulation 3D du panneau de bois"></canvas>
+<canvas id="viewport" aria-label="Simulation 3D du panneau de bois" data-i18n-aria="canvas"></canvas>
 <div class="overlay"><span id="specimen"></span><h2 id="title"></h2></div>
 <span id="clock"></span>
-<div id="msg">Ouverture du calcul…</div>
+<div id="msg" data-i18n="loading">Ouverture du calcul…</div>
 <div class="range" id="legend" hidden><span>0</span><i id="ramp"></i><span id="limit"></span></div>
 <span id="help">Glisser pour tourner · Molette pour zoomer</span>
 <div id="tip"></div>
 </div>
-<div class="tools live" id="actions" role="group" aria-label="Interaction">
-<button data-action="impact" aria-pressed="false"><svg viewBox="0 0 20 20"><circle cx="12" cy="12" r="6"/><path d="m3 3 3 3M2 8l2 2m4-8 2 2"/></svg>Lancer</button>
-<button data-action="press"><svg viewBox="0 0 20 20"><path d="M10 2v10m-5-5 5 5 5-5M3 16h14"/></svg>Presser</button>
-<button data-action="grip"><svg viewBox="0 0 20 20"><path d="M10 2v16M2 10h16M7 5l3-3 3 3m-6 10 3 3 3-3M5 7l-3 3 3 3m10-6 3 3-3 3"/></svg>Saisir</button>
-<button data-action="hammer" aria-pressed="true"><svg viewBox="0 0 20 20"><path d="m3 16 8-8 2 2-8 8H3zM6 4l3-3 9 9-3 3-3-3 1-1-3-3-1 1z"/></svg>Marteau</button>
-<button data-action="orbit"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="9" ry="4" transform="rotate(-30 10 10)"/><circle cx="10" cy="10" r="6"/></svg>Caméra</button>
-<button id="live-home" title="Recentrer la vue">↺ Vue</button>
+<div class="tools live" id="actions" role="group" aria-label="Interaction" data-i18n-aria="interaction">
+<button data-action="impact" aria-pressed="false"><svg viewBox="0 0 20 20"><circle cx="12" cy="12" r="6"/><path d="m3 3 3 3M2 8l2 2m4-8 2 2"/></svg><span data-i18n="launch">Lancer</span></button>
+<button data-action="press"><svg viewBox="0 0 20 20"><path d="M10 2v10m-5-5 5 5 5-5M3 16h14"/></svg><span data-i18n="press">Presser</span></button>
+<button data-action="grip"><svg viewBox="0 0 20 20"><path d="M10 2v16M2 10h16M7 5l3-3 3 3m-6 10 3 3 3-3M5 7l-3 3 3 3m10-6 3 3-3 3"/></svg><span data-i18n="grab">Saisir</span></button>
+<button data-action="hammer" aria-pressed="true"><svg viewBox="0 0 20 20"><path d="m3 16 8-8 2 2-8 8H3zM6 4l3-3 9 9-3 3-3-3 1-1-3-3-1 1z"/></svg><span data-i18n="hammer">Marteau</span></button>
+<button data-action="orbit"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="9" ry="4" transform="rotate(-30 10 10)"/><circle cx="10" cy="10" r="6"/></svg><span data-i18n="camera">Caméra</span></button>
+<button id="live-home" title="Recentrer la vue" data-i18n-title="recenter" data-i18n="view">↺ Vue</button>
 </div>
 <div class="transport live">
 <button id="freeze" aria-pressed="false">Ⅱ Pause</button>
-<button id="single" title="Avancer de quatre pas de calcul et suspendre" aria-label="Avancer d’une image">▸|</button>
-<select id="pace" aria-label="Vitesse de simulation"><option value="0.1">× 0,1</option><option value="0.35">× 0,35</option><option value="1" selected>× 1</option></select>
-<button id="renew">↺ Panneau neuf</button>
+<button id="single" title="Avancer de quatre pas de calcul et suspendre" aria-label="Avancer d’une image" data-i18n-title="singleTitle" data-i18n-aria="singleAria">▸|</button>
+<select id="pace" aria-label="Vitesse de simulation" data-i18n-aria="pace"><option value="0.1">× 0,1</option><option value="0.35">× 0,35</option><option value="1" selected>× 1</option></select>
+<button id="renew" data-i18n="newPanel">↺ Panneau neuf</button>
+</div>
+<div class="tools fell" id="fell-tools" role="group" aria-label="Interaction" data-i18n-aria="interaction">
+<button id="fell-chop" data-i18n="fellChop">Frapper</button><button id="fell-pull-button" disabled data-i18n="fellPull">Retirer la hache (maintenir)</button><button id="fell-new" data-i18n="fellNew">↺ Arbre neuf</button>
+<span id="fell-status" role="status" style="font-size:13px;color:var(--muted);margin-left:8px"></span>
+<button id="fell-home" style="margin-left:auto" title="Recentrer la vue" data-i18n-title="recenter" data-i18n="view">↺ Vue</button>
+</div>
+<div class="tools axe" id="axe-tools" role="group" aria-label="Interaction" data-i18n-aria="interaction">
+<button id="axe-strike" data-i18n="axeStrike">Frapper</button><button id="axe-new" data-i18n="axeNew">↺ Bûche neuve</button><button id="axe-replay" disabled data-i18n="axeReplay">↶ Revoir</button>
+<span id="axe-status" role="status" style="font-size:13px;color:var(--muted);margin-left:8px"></span>
+<button id="axe-home" style="margin-left:auto" title="Recentrer la vue" data-i18n-title="recenter" data-i18n="view">↺ Vue</button>
 </div>
 <div class="tools replay" id="tools">
-<button id="full">Ensemble</button><button id="close">Détail</button><button id="cut">Coupe</button><i></i>
-<button id="body" aria-pressed="true">Contact</button><button id="wire" aria-pressed="false">Maillage</button>
-<button id="home" title="Rétablir la vue">↺ Vue</button>
+<button id="full" data-i18n="full">Ensemble</button><button id="close" data-i18n="close">Détail</button><button id="cut" data-i18n="cut">Coupe</button><i></i>
+<button id="body" aria-pressed="true" data-i18n="body">Contact</button><button id="wire" aria-pressed="false" data-i18n="wire">Maillage</button>
+<button id="home" title="Rétablir la vue" data-i18n-title="resetView" data-i18n="view">↺ Vue</button>
 </div>
 <div class="playback replay">
-<button id="restart" title="Lire depuis le début" aria-label="Lire depuis le début">↶</button>
-<button id="play" aria-label="Lecture ou pause">▶</button>
-<button id="prev" title="Image précédente" aria-label="Image précédente">‹</button>
-<input id="time" type="range" aria-label="Temps" min="0" max="10000" value="0">
-<button id="next" title="Image suivante" aria-label="Image suivante">›</button>
+<button id="restart" title="Lire depuis le début" aria-label="Lire depuis le début" data-i18n-title="restart" data-i18n-aria="restart">↶</button>
+<button id="play" aria-label="Lecture ou pause" data-i18n-aria="play">▶</button>
+<button id="prev" title="Image précédente" aria-label="Image précédente" data-i18n-title="prev" data-i18n-aria="prev">‹</button>
+<input id="time" type="range" aria-label="Temps" data-i18n-aria="time" min="0" max="10000" value="0">
+<button id="next" title="Image suivante" aria-label="Image suivante" data-i18n-title="next" data-i18n-aria="next">›</button>
 <span id="end"></span>
-<select id="speed" aria-label="Vitesse de lecture">
-<option value="12">Lent</option><option value="6" selected>Normal</option><option value="2">Rapide</option>
+<select id="speed" aria-label="Vitesse de lecture" data-i18n-aria="speed">
+<option value="12" data-i18n="slow">Lent</option><option value="6" selected data-i18n="normal">Normal</option><option value="2" data-i18n="fast">Rapide</option>
 </select>
 </div>
 </section>
-<aside class="readout live" id="workbench" aria-label="Paramètres en direct">
+<aside class="readout live" id="workbench" aria-label="Paramètres en direct" data-i18n-aria="liveSettings">
 <section>
 <div class="eyebrow" id="action-label">Bille guidée</div>
 <p id="hint"></p>
 <div id="hammer-settings" hidden>
-<label>Vitesse de base <output for="hammer-base"></output><input type="range" id="hammer-base" min="0.2" max="3" step="0.05" value="0.5" aria-describedby="hammer-base-note"></label>
-<div id="hammer-base-note" style="font-size:12px;color:var(--muted);margin:-4px 0 8px">Clic court. Maintenir ajoute jusqu’à 2,5 m/s.</div>
-<label>Masse de la tête <output for="hammer-mass"></output><input type="range" id="hammer-mass" min="0.2" max="3" step="0.01" value="0.99"></label>
-<div id="hammer-power"><span>Puissance de frappe</span><strong id="hammer-power-value">Prêt</strong></div>
+<label><span data-i18n="hammerBase">Vitesse de base</span> <output for="hammer-base"></output><input type="range" id="hammer-base" min="0.2" max="3" step="0.05" value="0.5" aria-describedby="hammer-base-note"></label>
+<div id="hammer-base-note" style="font-size:12px;color:var(--muted);margin:-4px 0 8px" data-i18n="hammerBaseNote">Clic court. Maintenir ajoute jusqu’à 2,5 m/s.</div>
+<label><span data-i18n="hammerMass">Masse de la tête</span> <output for="hammer-mass"></output><input type="range" id="hammer-mass" min="0.2" max="3" step="0.01" value="0.99"></label>
+<div id="hammer-power"><span data-i18n="power">Puissance de frappe</span><strong id="hammer-power-value">Prêt</strong></div>
 <div id="hammer-power-track"><i id="hammer-power-fill"></i></div>
-<label class="check"><input type="checkbox" id="lock-target" aria-describedby="lock-note">Verrouiller la cible</label>
-<div id="lock-note" style="font-size:12px;color:var(--muted);margin-left:24px">Dernier point frappé ou centre du panneau.</div>
+<label class="check"><input type="checkbox" id="lock-target" aria-describedby="lock-note"><span data-i18n="lock">Verrouiller la cible</span></label>
+<div id="lock-note" style="font-size:12px;color:var(--muted);margin-left:24px" data-i18n="lockNote">Dernier point frappé ou centre du panneau.</div>
 <div id="hammer-readout">
 <div><div id="hammer-status" role="status"></div><div id="hammer-note"></div></div>
-<button id="extract" hidden title="Augmenter la traction pour retirer la tête">Dégager</button>
+<button id="extract" hidden title="Augmenter la traction pour retirer la tête" data-i18n-title="extractTitle" data-i18n="extract">Dégager</button>
 </div>
 </div>
 <div id="ball-settings">
-<label>Diamètre <output for="diameter"></output><input type="range" id="diameter" min="60" max="160" step="2" value="104"></label>
+<label><span data-i18n="diameter">Diamètre</span> <output for="diameter"></output><input type="range" id="diameter" min="60" max="160" step="2" value="104"></label>
 <div id="launch-settings">
-<label>Masse <output for="mass"></output><input type="range" id="mass" min="0.15" max="2" step="0.05" value="0.75"></label>
-<label>Vitesse initiale <output for="velocity"></output><input type="range" id="velocity" min="0.5" max="5" step="0.1" value="2.5"></label>
-<label title="Écart entre la bille et le bois au départ, mesuré perpendiculairement au panneau">Distance de lancer <output for="gap"></output><input type="range" id="gap" min="5" max="400" step="1" value="42"></label>
+<label><span data-i18n="mass">Masse</span> <output for="mass"></output><input type="range" id="mass" min="0.15" max="2" step="0.05" value="0.75"></label>
+<label><span data-i18n="velocity">Vitesse initiale</span> <output for="velocity"></output><input type="range" id="velocity" min="0.5" max="5" step="0.1" value="2.5"></label>
+<label title="Écart entre la bille et le bois au départ, mesuré perpendiculairement au panneau" data-i18n-title="gapTitle"><span data-i18n="gap">Distance de lancer</span> <output for="gap"></output><input type="range" id="gap" min="5" max="400" step="1" value="42"></label>
 <div id="launch-direction" style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px;font-weight:550">
-<span>Direction <strong id="direction-value" role="status" style="color:#006452">Perpendiculaire</strong></span>
-<button id="direction-reset" disabled title="Lancer à nouveau perpendiculairement au panneau">Redresser</button>
+<span><span data-i18n="direction">Direction</span> <strong id="direction-value" role="status" style="color:#006452">Perpendiculaire</strong></span>
+<button id="direction-reset" disabled title="Lancer à nouveau perpendiculairement au panneau" data-i18n-title="straightenTitle" data-i18n="straighten">Redresser</button>
 </div>
-<div style="font-size:12px;color:var(--muted);margin:2px 0 8px">Maintiens Ctrl et déplace la souris pour orienter la flèche, puis clique.</div>
+<div style="font-size:12px;color:var(--muted);margin:2px 0 8px" data-i18n="ctrlHint">Maintiens Ctrl et déplace la souris pour orienter la flèche, puis clique.</div>
 </div>
-<label id="press-settings">Course dans le bois <output for="depth"></output><input type="range" id="depth" min="5" max="120" value="48"></label>
+<label id="press-settings"><span data-i18n="depth">Course dans le bois</span> <output for="depth"></output><input type="range" id="depth" min="5" max="120" value="48"></label>
 </div>
 <hr>
 </section>
 <section>
-<div class="eyebrow">Panneau <label class="check"><input type="checkbox" id="fracture" checked>Rupture</label></div>
-<label>Épaisseur <output for="thickness"></output><input type="range" id="thickness" min="5" max="100" step="1" value="18" aria-describedby="thickness-note"></label>
-<p id="thickness-note" style="font-size:12px;color:var(--muted);margin:-7px 0 10px">Changer l’épaisseur remet le panneau et le relevé à zéro.</p>
-<label class="orient">Fibres <select id="grain"><option value="0">Horizontales</option><option value="1">Verticales</option></select></label>
-<label>Rigidité <output for="stiffness"></output><input type="range" id="stiffness" min="25" max="225" step="5" value="100"></label>
-<label>Résistance à la rupture <output for="strength"></output><input type="range" id="strength" min="30" max="250" step="5" value="100"></label>
+<div class="eyebrow"><span data-i18n="panel">Panneau</span> <label class="check"><input type="checkbox" id="fracture" checked><span data-i18n="fracture">Rupture</span></label></div>
+<label><span data-i18n="thickness">Épaisseur</span> <output for="thickness"></output><input type="range" id="thickness" min="5" max="100" step="1" value="18" aria-describedby="thickness-note"></label>
+<p id="thickness-note" style="font-size:12px;color:var(--muted);margin:-7px 0 10px" data-i18n="thicknessNote">Changer l’épaisseur remet le panneau et le relevé à zéro.</p>
+<label class="orient"><span data-i18n="grain">Fibres</span> <select id="grain"><option value="0" data-i18n="horizontal">Horizontales</option><option value="1" data-i18n="vertical">Verticales</option></select></label>
+<label><span data-i18n="stiffness">Rigidité</span> <output for="stiffness"></output><input type="range" id="stiffness" min="25" max="225" step="5" value="100"></label>
+<label><span data-i18n="strength">Résistance à la rupture</span> <output for="strength"></output><input type="range" id="strength" min="30" max="250" step="5" value="100"></label>
 <hr>
-<div class="eyebrow">Affichage</div>
-<div class="checks"><label class="check"><input type="checkbox" id="live-grid">Maillage</label><label class="check"><input type="checkbox" id="wear">Dommages</label></div>
+<div class="eyebrow" data-i18n="display">Affichage</div>
+<div class="checks"><label class="check"><input type="checkbox" id="live-grid"><span data-i18n="wire">Maillage</span></label><label class="check"><input type="checkbox" id="wear"><span data-i18n="damageView">Dommages</span></label></div>
+</section>
+</aside>
+<aside class="readout fell" id="fell-bench" aria-label="Paramètres en direct" data-i18n-aria="liveSettings">
+<section>
+<div id="fell-result" role="status"><span id="fell-result-text"></span></div>
+<p id="fell-aim"></p>
+<div class="eyebrow" data-i18n="fellAxe">Hache d’abattage</div>
+<label><span data-i18n="axeMass">Masse de la tête</span> <output></output><input type="range" id="fell-mass" min="1" max="2.5" step="0.05" value="1.6"></label>
+<label><span data-i18n="axeSpeed">Vitesse à l’impact</span> <output></output><input type="range" id="fell-speed" min="5" max="16" step="0.1" value="11"></label>
+<p class="note" data-i18n="fellSpeedNote"></p>
+<div id="fell-kinetic"></div>
+<label><span data-i18n="axeAngle">Angle du tranchant</span> <output></output><input type="range" id="fell-angle" min="18" max="45" step="1" value="25"></label>
+<p class="note" data-i18n="fellAngleNote"></p>
+<label><span data-i18n="axeFriction">Frottement acier-bois</span> <output></output><input type="range" id="fell-friction" min="0.1" max="0.7" step="0.01" value="0.4"></label>
+<p class="note" data-i18n="fellFrictionNote"></p>
+<label><span data-i18n="fellPullMax">Traction maximale du bûcheron</span> <output></output><input type="range" id="fell-pull" min="200" max="3000" step="50" value="1200"></label>
+<p class="note" data-i18n="fellPullNote"></p>
+<hr>
+</section>
+<section>
+<div class="eyebrow" data-i18n="fellTree">Arbre</div>
+<label><span data-i18n="fellDiameter">Diamètre du tronc</span> <output></output><input type="range" id="fell-diameter" min="12" max="26" step="1" value="18"></label>
+<label><span data-i18n="fellHeight">Hauteur de l’arbre</span> <output></output><input type="range" id="fell-height" min="6" max="25" step="1" value="14"></label>
+<label><span data-i18n="fellLean">Inclinaison</span> <output></output><input type="range" id="fell-lean" min="0" max="10" step="0.5" value="3"></label>
+<p class="note" data-i18n="fellLeanNote"></p>
+<label><span data-i18n="axeLevel">Précision du maillage</span><select id="fell-level"><option value="0" selected data-i18n="fellLevel0">Rapide</option><option value="1" data-i18n="fellLevel1">Fine (lent)</option></select></label>
+<hr>
+<div class="eyebrow" data-i18n="axeEnergy">Où va l’énergie du coup</div>
+<div id="fell-energy"></div>
+<div class="row"><span data-i18n="axeResidual">Écart du bilan</span><strong id="fell-residual">–</strong></div>
+<div class="row"><span data-i18n="fellPeak">Effort maximal</span><strong id="fell-peak">–</strong></div>
+<div class="row"><span data-i18n="fellNeed">Effort pour retirer</span><strong id="fell-need">–</strong></div>
+</section>
+</aside>
+<aside class="readout axe" id="axe-bench" aria-label="Paramètres en direct" data-i18n-aria="liveSettings">
+<section>
+<div id="axe-result" role="status"><span id="axe-result-text"></span></div>
+<div class="eyebrow" data-i18n="axeHead">Hache</div>
+<label><span data-i18n="axeMass">Masse de la tête</span> <output></output><input type="range" id="axe-mass" min="1" max="3.5" step="0.05" value="2"></label>
+<label><span data-i18n="axeSpeed">Vitesse à l’impact</span> <output></output><input type="range" id="axe-speed" min="3" max="14" step="0.1" value="9.6"></label>
+<p class="note" data-i18n="axeSpeedNote">9,6 m/s : moyenne mesurée sur des bûcherons (Päivinen et Heinimaa, 2009).</p>
+<div id="axe-kinetic"></div>
+<label><span data-i18n="axeAngle">Angle du tranchant</span> <output></output><input type="range" id="axe-angle" min="20" max="60" step="1" value="40"></label>
+<p class="note" data-i18n="axeAngleNote">40° : hache à fendre. 25 à 30° : hache d’abattage, qui se coince plus volontiers.</p>
+<label><span data-i18n="axeFriction">Frottement acier-bois</span> <output></output><input type="range" id="axe-friction" min="0.1" max="0.5" step="0.01" value="0.25"></label>
+<hr>
+</section>
+<section>
+<div class="eyebrow" data-i18n="axeLog">Bûche</div>
+<label><span data-i18n="axeDiameter">Diamètre</span> <output></output><input type="range" id="log-diameter" min="10" max="30" step="1" value="18"></label>
+<label><span data-i18n="axeLength">Longueur</span> <output></output><input type="range" id="log-length" min="15" max="40" step="1" value="25"></label>
+<label><span data-i18n="axeAim">Écart au cœur</span> <output></output><input type="range" id="axe-aim" min="0" max="80" step="1" value="0"></label>
+<p class="note" data-i18n="axeAimNote">Survoler le dessus de la bûche pour viser, cliquer pour frapper.</p>
+<label><span data-i18n="axeLevel">Précision du maillage</span><select id="axe-level"><option value="0" selected data-i18n="axeLevel0">Rapide</option><option value="1" data-i18n="axeLevel1">Fine</option><option value="2" data-i18n="axeLevel2">Très fine (lent)</option></select></label>
+<hr>
+<div class="eyebrow" data-i18n="axeEnergy">Où va l’énergie du coup</div>
+<div id="axe-energy"></div>
+<div class="row"><span data-i18n="axeResidual">Écart du bilan</span><strong id="axe-residual">–</strong></div>
 </section>
 </aside>
 <aside class="readout replay">
 <section>
-<div class="eyebrow">Champ affiché</div>
-<div id="fields"><button id="wood">Bois</button><button id="plastic">Écrasement</button><button id="stress">Contrainte</button><button id="damage">Rupture</button></div>
+<div class="eyebrow" data-i18n="fieldShown">Champ affiché</div>
+<div id="fields"><button id="wood" data-i18n="wood">Bois</button><button id="plastic" data-i18n="plastic">Écrasement</button><button id="stress" data-i18n="stress">Contrainte</button><button id="damage" data-i18n="damage">Rupture</button></div>
 <p id="description"></p><hr>
-<div class="eyebrow">Mesures instantanées</div>
+<div class="eyebrow" data-i18n="instant">Mesures instantanées</div>
 <div class="row"><span id="forceLabel">Réaction</span><strong id="force"></strong></div>
-<div class="row"><span>Déplacement de la sonde</span><strong id="probe"></strong></div>
-<div class="row"><span>Écrasement maximal</span><strong id="compaction"></strong></div>
-<div class="row"><span>Faces séparées</span><strong id="broken"></strong></div>
+<div class="row"><span data-i18n="probe">Déplacement de la sonde</span><strong id="probe"></strong></div>
+<div class="row"><span data-i18n="compaction">Écrasement maximal</span><strong id="compaction"></strong></div>
+<div class="row"><span data-i18n="broken">Faces séparées</span><strong id="broken"></strong></div>
 </section>
 <section>
 <hr>
-<div class="eyebrow">Bilan d’énergie</div>
+<div class="eyebrow" data-i18n="energy">Bilan d’énergie</div>
 <div id="energy" class="energy"></div>
 <div id="entries"></div>
-<div class="row"><span>Écart du bilan</span><strong id="residual"></strong></div>
+<div class="row"><span data-i18n="residual">Écart du bilan</span><strong id="residual"></strong></div>
 </section>
 </aside>
 </div>
-<section id="live-info" class="live" aria-label="Mesures en direct">
-<div>Flèche du panneau<strong><span id="flex">0,0</span> <small>mm</small></strong></div>
-<div>Flèche maximale<strong><span id="flex-peak">0,0</span> <small>mm</small></strong></div>
-<div>Liaisons rompues<strong id="live-broken">0</strong></div>
-<div>Masse détachée<strong><span id="loose">0,0</span> <small>g</small></strong></div>
+<section id="live-info" class="live" aria-label="Mesures en direct" data-i18n-aria="liveReadings">
+<div><span data-i18n="flex">Flèche du panneau</span><strong><span id="flex">0,0</span> <small>mm</small></strong></div>
+<div><span data-i18n="flexPeak">Flèche maximale</span><strong><span id="flex-peak">0,0</span> <small>mm</small></strong></div>
+<div><span data-i18n="liveBroken">Liaisons rompues</span><strong id="live-broken">0</strong></div>
+<div><span data-i18n="loose">Masse détachée</span><strong><span id="loose">0,0</span> <small>g</small></strong></div>
 </section>
-<div class="foot live"><span id="live-meta"></span><span>Modèle réduit · Valeurs indicatives · Espace pour suspendre</span></div>
+<section id="axe-info" class="axe" aria-label="Mesures en direct" data-i18n-aria="liveReadings">
+<div><span data-i18n="axeDepth">Pénétration</span><strong id="axe-depth">–</strong></div>
+<div><span data-i18n="axeForce">Effort sur la tête</span><strong id="axe-force">–</strong></div>
+<div><span data-i18n="axePeak">Effort maximal</span><strong id="axe-peak">–</strong></div>
+<div><span data-i18n="axeTime">Temps simulé</span><strong id="axe-time">–</strong></div>
+</section>
+<div class="foot axe"><span data-i18n="axeFoot"></span></div>
+<section id="fell-info" class="fell" aria-label="Mesures en direct" data-i18n-aria="liveReadings">
+<div><span data-i18n="fellDepth">Pénétration du coup</span><strong id="fell-depth">–</strong></div>
+<div><span data-i18n="fellNotch">Profondeur d’entaille</span><strong id="fell-notch">–</strong></div>
+<div><span data-i18n="fellLost">Bois enlevé</span><strong id="fell-lost">–</strong></div>
+<div><span data-i18n="fellHold">Charge de la charnière</span><strong id="fell-hold">–</strong></div>
+</section>
+<div class="foot fell"><span data-i18n="fellBlows">Coups</span> : <span id="fell-blows">0</span> · <span data-i18n="fellFoot"></span></div>
+<div class="foot live"><span id="live-meta"></span><span data-i18n="liveFoot">Modèle réduit · Valeurs indicatives · Espace pour suspendre</span></div>
 <section class="chart replay">
-<div class="chart-head"><strong>Historique de l’essai</strong>
-<button id="extreme" title="Aller à la plus grande valeur absolue de la courbe échantillonnée">Voir le pic</button>
-<select id="channel" aria-label="Mesure à tracer"><option value="load">Réaction (kN)</option><option value="probe_z_m">Déplacement (mm)</option>
-<option value="probe_vz_m_s">Vitesse de sonde (m/s)</option><option value="max_plastic">Écrasement (%)</option>
-<option value="separated">Faces séparées</option><option value="crush_J">Écrasement (J)</option>
-<option value="fracture_J">Rupture (J)</option><option value="error_J">Écart du bilan (J)</option></select></div>
-<canvas id="signal" aria-label="Historique cliquable, temps en millisecondes"></canvas>
-<div class="summary" aria-label="Bilan de l’essai complet">
-<span>Réaction maximale <b id="peak"></b></span>
-<span>Masse détachée finale <b id="detached"></b></span>
-<span>Écart énergétique maximal <b id="drift"></b></span>
+<div class="chart-head"><strong data-i18n="history">Historique de l’essai</strong>
+<button id="extreme" title="Aller à la plus grande valeur absolue de la courbe échantillonnée" data-i18n-title="extremeTitle" data-i18n="extreme">Voir le pic</button>
+<select id="channel" aria-label="Mesure à tracer" data-i18n-aria="channel"><option value="load" data-i18n="chLoad">Réaction (kN)</option><option value="probe_z_m" data-i18n="chProbe">Déplacement (mm)</option>
+<option value="probe_vz_m_s" data-i18n="chSpeed">Vitesse de sonde (m/s)</option><option value="max_plastic" data-i18n="chPlastic">Écrasement (%)</option>
+<option value="separated" data-i18n="chSeparated">Faces séparées</option><option value="crush_J" data-i18n="chCrush">Écrasement (J)</option>
+<option value="fracture_J" data-i18n="chFracture">Rupture (J)</option><option value="error_J" data-i18n="chError">Écart du bilan (J)</option></select></div>
+<canvas id="signal" aria-label="Historique cliquable, temps en millisecondes" data-i18n-aria="signal"></canvas>
+<div class="summary" aria-label="Bilan de l’essai complet" data-i18n-aria="summary">
+<span><span data-i18n="peak">Réaction maximale</span> <b id="peak"></b></span>
+<span><span data-i18n="detached">Masse détachée finale</span> <b id="detached"></b></span>
+<span><span data-i18n="drift">Écart énergétique maximal</span> <b id="drift"></b></span>
 </div>
 </section>
-<div class="foot replay"><span id="meta"></span><span>Relecture ralentie · Déplacements à l’échelle réelle · Modèle expérimental</span></div>
+<div class="foot replay"><span id="meta"></span><span data-i18n="replayFoot">Relecture ralentie · Déplacements à l’échelle réelle · Modèle expérimental</span></div>
 </main>
 <script id="data" type="application/json">/*RUNS*/</script>
 <!--

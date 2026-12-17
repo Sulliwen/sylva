@@ -1,34 +1,32 @@
 import * as T from "three";
 import {sandbox} from "./live.js";
+import {axeMode} from "./axe.js";
+import {fellMode} from "./fell-ui.js";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {decode,interpolate,frameAt} from "./decode.js";
 import {createPanel,indenter,support} from "./geometry.js";
+import {t,num,translate,setLanguage,onLanguage,current} from "./i18n.js";
 
 const el=id=>document.getElementById(id);
 const set=(id,text)=>{ el(id).textContent=text; };
 const mark=(id,on)=>el(id).setAttribute("aria-pressed",on);
-const num=(v,d=1)=>v.toLocaleString("fr-FR",{minimumFractionDigits:d,maximumFractionDigits:d});
 const clamp=(v)=>Math.max(0,Math.min(1,v));
+// [text key, view, field, initial progress]. The names are in i18n.js.
 const scenarios={
-  slam:["Claquement","Arrêt sur le dormant","full","stress",.14],
-  pad:["Tampon souple","Flexion du panneau","full","wood",.56],
-  dent:["Bille","Empreinte locale","close","plastic",.53],
-  punch:["Poinçon plat","Choc sur porte pleine","close","damage",.77],
-  wedge:["Coin","Fendage local","cut","wood",.78],
-  panel:["Panneau mince","Rupture du remplissage","full","wood",.96]
+  slam:["slam","full","stress",.14],
+  pad:["pad","full","wood",.56],
+  dent:["dent","close","plastic",.53],
+  punch:["punch","close","damage",.77],
+  wedge:["wedge","cut","wood",.78],
+  panel:["panelScene","full","wood",.96]
 };
-const fields={
-  wood:"Le veinage illustre le repère du bois. Les nouvelles faces de fissure sont plus foncées.",
-  stress:"Norme de la première contrainte de Piola, en MPa. La couleur sature au maximum de la légende.",
-  plastic:"Déformation permanente en compression. Le plus grand des trois raccourcissements plastiques est affiché.",
-  damage:"Endommagement maximal des interfaces de chaque élément. À 100 %, la face a perdu toute cohésion."
-};
+const fields={wood:"fieldWood",stress:"fieldStress",plastic:"fieldPlastic",damage:"fieldDamage"};
 const energies=[
-  ["Mouvement","#1a7f74",["kinetic_J","body_J"]],
-  ["Stockage élastique","#5181b9",["bulk_J","stabilization_J","contact_J","cohesive_J"]],
-  ["Écrasement","#d69032",["crush_J"]],
-  ["Rupture","#c75840",["fracture_J"]],
-  ["Autres pertes","#9578a6",["visco_J","friction_J","dashpot_J"]]
+  ["enMotion","#1a7f74",["kinetic_J","body_J"]],
+  ["enElastic","#5181b9",["bulk_J","stabilization_J","contact_J","cohesive_J"]],
+  ["enCrush","#d69032",["crush_J"]],
+  ["enFracture","#c75840",["fracture_J"]],
+  ["enOther","#9578a6",["visco_J","friction_J","dashpot_J"]]
 ];
 
 const runs=JSON.parse(el("data").textContent);
@@ -54,7 +52,7 @@ sun.position.set(-4,6,3);
 const rim=new T.DirectionalLight(0xade0ff,1.7);
 rim.position.set(4,3,-4);
 scene.add(ambient,sun,rim);
-let live,lastScene=0,renderer,run,model,tool,rig,view,field,request=0,progress=0,playing=false,drag=false,dirty=true;
+let live,axe,fell,lastScene=0,renderer,run,model,tool,rig,view,field,request=0,progress=0,playing=false,drag=false,dirty=true;
 const percent=el("time");
 function resize() {
   const {clientWidth:w,clientHeight:h}=wrap;
@@ -96,7 +94,7 @@ function setView(which) {
 function setField(name) {
   field=name;
   for(const key of Object.keys(fields)) mark(key,field===key);
-  set("description",fields[field]);
+  set("description",t(fields[field]));
   el("legend").hidden=field==="wood";
   set("limit",field==="stress"?model.maxStress+" MPa":field==="damage"?"100 %":num(model.maxPlastic*100,0)+" %");
   refresh();
@@ -171,7 +169,7 @@ function dispose(root) {
 function error(e) {
   console.error(e);
   el("msg").hidden=false;
-  set("msg","Impossible de charger la vue. Utilisez un navigateur récent avec WebGL 2. "+e.message);
+  set("msg",t("loadError")+e.message);
 }
 function openLab() {
   request++;
@@ -182,10 +180,45 @@ function openLab() {
   dispose(model?.surface);dispose(tool);dispose(rig);
   model=run=tool=rig=null;
   document.body.dataset.mode="live";
-  mark("live-mode",true);mark("replay-mode",false);
+  mark("live-mode",true);mark("replay-mode",false);mark("axe-mode",false);mark("fell-mode",false);
+  axe.hide();fell.hide();
   resize();
   live.show();
   document.body.dataset.ready="sandbox";
+}
+function openAxe() {
+  request++;
+  setPlaying(false);
+  drag=false;
+  el("msg").hidden=true;
+  el("tip").style.display="none";
+  dispose(model?.surface);dispose(tool);dispose(rig);
+  model=run=tool=rig=null;
+  live.hide();fell.hide();
+  el("legend").hidden=true;
+  document.body.dataset.mode="axe";
+  mark("live-mode",false);mark("replay-mode",false);mark("axe-mode",true);mark("fell-mode",false);
+  set("title",t("axeTitle"));set("specimen",t("axeSpecimen"));
+  resize();
+  axe.show();
+  document.body.dataset.ready="axe";
+}
+function openFell() {
+  request++;
+  setPlaying(false);
+  drag=false;
+  el("msg").hidden=true;
+  el("tip").style.display="none";
+  dispose(model?.surface);dispose(tool);dispose(rig);
+  model=run=tool=rig=null;
+  live.hide();axe.hide();
+  el("legend").hidden=true;
+  document.body.dataset.mode="fell";
+  mark("live-mode",false);mark("replay-mode",false);mark("axe-mode",false);mark("fell-mode",true);
+  set("title",t("fellTitle"));set("specimen",t("fellSpecimen"));
+  resize();
+  fell.show();
+  document.body.dataset.ready="fell";
 }
 async function select(i) {
   const token=++request;
@@ -197,23 +230,16 @@ async function select(i) {
   if(token!==request) return;
   lastScene=i;
   live.hide();
+  axe.hide();fell.hide();
   document.body.dataset.mode="replay";
-  mark("live-mode",false);mark("replay-mode",true);
+  mark("live-mode",false);mark("replay-mode",true);mark("axe-mode",false);mark("fell-mode",false);
   resize();
   dispose(model?.surface);dispose(tool);dispose(rig);
   run=next; model=createPanel(run); tool=indenter(run); rig=support(run);
   scene.add(model.surface,tool,rig);
-  const [,title,selection,mode,initial]=scenarios[run.scene];
-  set("title",title);
-  set("specimen",(run.scene==="panel"?"Remplissage":"Porte")+" · Épicéa · "+num(run.thickness*1000,0)+" mm");
-  set("end",num(run.duration*1e3,1)+" ms");
-  set("forceLabel",run.scene==="slam"?"Réaction du dormant":"Réaction axiale");
-  set("meta",num(run.cells,0)+" éléments · "+num(run.mass,2)+" kg · "+num(run.steps,0)+" pas de "+num(run.dt*1e6,3)+" µs");
-  const peak=run.hist.reduce((a,b)=>a.load>=b.load?a:b);
-  set("peak",num((run.peakForce_N??peak.load*1000)/1000,2)+" kN à "+num((run.peakTime_s??peak.t_s)*1000,3)+" ms");
-  set("detached",num(run.detachedMass*1000,2)+" g");
-  set("drift",num(run.maxError*100,3)+" %");
+  const [,selection,mode,initial]=scenarios[run.scene];
   progress=initial;
+  describe();
   el("channel").value=run.scene==="slam"?"probe_vz_m_s":"load";
   el("body").hidden=!run.indenter.shape;
   tool.visible=run.scene!=="panel";
@@ -221,6 +247,32 @@ async function select(i) {
   setView(selection);setField(mode);scrub(initial);
   el("msg").hidden=true;
   document.body.dataset.ready=run.scene;
+}
+// The run's texts, rewritten when the language changes.
+function describe() {
+  set("title",t(scenarios[run.scene][0])[1]);
+  set("specimen",t(run.scene==="panel"?"infill":"door")+" · "+t("spruce")+" · "+num(run.thickness*1000,0)+" mm");
+  set("end",num(run.duration*1e3,1)+" ms");
+  set("forceLabel",t(run.scene==="slam"?"frameReaction":"axialReaction"));
+  set("meta",t("meta",{cells:num(run.cells,0),mass:num(run.mass,2),steps:num(run.steps,0),dt:num(run.dt*1e6,3)}));
+  const peak=run.hist.reduce((a,b)=>a.load>=b.load?a:b);
+  set("peak",t("peakAt",{force:num((run.peakForce_N??peak.load*1000)/1000,2),time:num((run.peakTime_s??peak.t_s)*1000,3)}));
+  set("detached",num(run.detachedMass*1000,2)+" g");
+  set("drift",num(run.maxError*100,3)+" %");
+}
+function labels() {
+  for(const [i,s] of runs.entries())
+    el("tab"+i).innerHTML="<b>"+String(i+1).padStart(2,"0")+"</b>"+t(scenarios[s.scene][0])[0];
+  for(const [i,[key]] of energies.entries()) set("energy-name"+i,t(key));
+  for(const option of el("pace").options) option.textContent="× "+num(Number(option.value),option.value.includes(".")?option.value.split(".")[1].length:0);
+}
+function relabel() {
+  labels();
+  live.relabel();
+  axe.relabel();fell.relabel();
+  if(document.body.dataset.mode==="axe") {set("title",t("axeTitle"));set("specimen",t("axeSpecimen"));}
+  if(document.body.dataset.mode==="fell") {set("title",t("fellTitle"));set("specimen",t("fellSpecimen"));}
+  if(run && document.body.dataset.mode==="replay") {describe();setField(field);}
 }
 function pointer(e) {
   if(playing || !model || e.buttons) return;
@@ -234,7 +286,7 @@ function pointer(e) {
   const d=model.inspect(hit.faceIndex);
   tip.style.left=Math.max(3,Math.min(rect.width-192,x+14))+"px";
   tip.style.top=Math.max(2,Math.min(rect.height-107,y+14))+"px";
-  tip.innerHTML="Élément "+d.cell+"<br>‖P‖ "+num(d.stress,2)+" MPa<br>Écrasé "+num(d.plastic,2)+" %<br>Dommage "+num(d.damage,1)+" %";
+  tip.innerHTML=t("tip",{cell:d.cell,stress:num(d.stress,2),plastic:num(d.plastic,2),damage:num(d.damage,1)});
 }
 function step(n) {
   setPlaying(false);
@@ -250,19 +302,22 @@ function start() {
   controls.addEventListener("change",()=>{dirty=true;});
   new ResizeObserver(resize).observe(wrap);
   live=sandbox(scene,camera,controls,canvas,()=>{dirty=true;});
+  axe=axeMode(scene,camera,controls,canvas,()=>{dirty=true;});
+  fell=fellMode(scene,camera,controls,canvas,()=>{dirty=true;});
   el("live-mode").onclick=openLab;
+  el("axe-mode").onclick=openAxe;
+  el("fell-mode").onclick=openFell;
   el("replay-mode").onclick=()=>select(lastScene).catch(error);
   for(const [i,s] of runs.entries()) {
     const btn=document.createElement("button");
     btn.id="tab"+i;
-    btn.innerHTML="<b>"+String(i+1).padStart(2,"0")+"</b>"+scenarios[s.scene][0];
     btn.onclick=()=>select(i).catch(error);
     el("scenes").appendChild(btn);
   }
-  for(const [i,[name,color]] of energies.entries()) {
+  for(const [i,[,color]] of energies.entries()) {
     const entry=document.createElement("div");
     entry.className="row";
-    entry.innerHTML='<span><i class="dot" style="background:'+color+'"></i>'+name+'</span><strong id="joules'+i+'"></strong>';
+    entry.innerHTML='<span><i class="dot" style="background:'+color+'"></i><span id="energy-name'+i+'"></span></span><strong id="joules'+i+'"></strong>';
     el("entries").appendChild(entry);
     const bar=document.createElement("i");
     bar.id="bar"+i;bar.style.background=color;
@@ -287,10 +342,11 @@ function start() {
   percent.oninput=()=>{setPlaying(false);scrub(Number(percent.value)/10000);};
   el("channel").onchange=()=>run&&plot();
   el("download").onclick=()=>{
-    if(!live.active && !run)return;
-    const url=URL.createObjectURL(new Blob([live.active?live.csv():run.csv],{type:"text/csv"}));
+    if(!live.active && !axe.active && !fell.active && !run)return;
+    const text=fell.active?fell.csv():axe.active?axe.csv():live.active?live.csv():run.csv;
+    const url=URL.createObjectURL(new Blob([text],{type:"text/csv"}));
     const a=document.createElement("a");
-    a.href=url;a.download="sylva-"+(live.active?"direct":run.scene)+".csv";a.click();
+    a.href=url;a.download="sylva-"+(fell.active?"abattage":axe.active?"hache":live.active?"direct":run.scene)+".csv";a.click();
     setTimeout(()=>URL.revokeObjectURL(url),500);
   };
   window.addEventListener("keydown",e=>{
@@ -314,10 +370,18 @@ function start() {
   signal.onpointerup=signal.onpointercancel=()=>{drag=false;};
   canvas.onpointermove=pointer;
   canvas.onpointerdown=canvas.onpointerleave=()=>el("tip").style.display="none";
+  translate();
+  labels();
+  const language=el("lang");
+  language.value=current();
+  language.onchange=()=>setLanguage(language.value);
+  onLanguage(relabel);
   resize();
   let last=performance.now();
   function frame(now) {
     live.tick(Math.max(0,(now-last)/1000));
+    axe.tick(Math.max(0,(now-last)/1000));
+    fell.tick(Math.max(0,(now-last)/1000));
     if(run && playing) {
       scrub(progress+Math.min(.1,(now-last)/1000)/Number(el("speed").value));
       if(progress>=1) setPlaying(false);

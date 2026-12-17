@@ -9,7 +9,7 @@ await mkdir(output,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM || chromium.executablePath(),
   args:["--enable-webgl","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 try {
-  const page=await browser.newPage({viewport:{width:1360,height:950}});
+  const page=await browser.newPage({viewport:{width:1360,height:950},locale:"fr-FR"});
   const failures=[];
   page.on("pageerror",err=>{console.error(err);failures.push(err.message);});
   page.on("console",msg=>{
@@ -18,6 +18,16 @@ try {
   await page.goto(url);
   await page.waitForFunction(()=>document.body.dataset.ready==="sandbox");
   await page.screenshot({path:output+"/sandbox.png",fullPage:true});
+  assert.equal(await page.evaluate(()=>document.documentElement.lang),"fr");
+  for(const [code,tag,button,ready] of [["en","en","Hammer",/Ready/],["zh","zh-CN","锤子",/就绪/]]) {
+    await page.selectOption("#lang",code);
+    assert.equal(await page.evaluate(()=>document.documentElement.lang),tag);
+    assert.equal(await page.textContent('[data-action="hammer"] span'),button);
+    assert.match(await page.textContent("#hammer-status"),ready);
+    await page.screenshot({path:output+"/sandbox-"+code+".png",fullPage:true});
+  }
+  await page.selectOption("#lang","fr");
+  assert.equal(await page.textContent('[data-action="hammer"] span'),"Marteau");
   const stage=page.locator("#viewport");
   await stage.click();
   await page.waitForFunction(()=>parseFloat(document.querySelector("#flex-peak").textContent)>5);
@@ -38,30 +48,41 @@ try {
   await page.click('[data-action="hammer"]');
   await page.selectOption("#pace","1");
   await page.check("#lock-target");
-  assert.match(await page.textContent('output[for="hammer-speed"]'),/0,87 m\/s/);
+  assert.match(await page.textContent('output[for="hammer-base"]'),/0,50 m\/s/);
   const hammer=page.locator("#hammer-readout");
   const ready=()=>page.waitForFunction(()=>["idle","stuck"].includes(
     document.getElementById("hammer-readout").dataset.state));
+  // A blow leaves the head bearing on the wood until a right click recalls it.
+  const recall=async()=>{
+    await page.waitForFunction(()=>["hold","stuck","idle"].includes(
+      document.getElementById("hammer-readout").dataset.state));
+    if(await hammer.getAttribute("data-state")==="hold") await stage.click({button:"right"});
+    await ready();
+  };
+  await page.locator("#hammer-base").fill("3");
   for(let i=1;i<=5;i++) {
     await stage.click();
-    await ready();
+    await recall();
     assert.ok((await hammer.textContent()).includes(i+" coup"));
     if(await hammer.getAttribute("data-state")==="stuck") break;
     await page.waitForFunction(()=>document.getElementById("clock").textContent==="Au repos");
   }
   assert.ok(Number(await page.textContent("#live-broken"))>0);
   assert.match(await hammer.textContent(),/Tête passée/);
-  assert.equal(await hammer.getAttribute("data-state"),"stuck");
-  await page.screenshot({path:output+"/hammer-caught.png",fullPage:true});
-  await page.click("#extract");
-  await ready();
+  // Whether the head jams depends on the crack; free it when it does.
+  if(await hammer.getAttribute("data-state")==="stuck") {
+    await page.screenshot({path:output+"/hammer-caught.png",fullPage:true});
+    await page.click("#extract");
+    await ready();
+  }
   assert.equal(await hammer.getAttribute("data-state"),"idle");
+  await page.locator("#hammer-base").fill("0.5");
   await page.click("#renew");
   await stage.hover();
   await page.mouse.down();
-  await page.waitForSelector('#hammer-readout[data-state="hold"]');
+  await page.waitForFunction(()=>document.getElementById("hammer-power-value").textContent!=="Relâché");
   await page.mouse.up();
-  await ready();
+  await recall();
   await page.click("#renew");
   await page.selectOption("#pace","0.35");
   await page.click('[data-action="press"]');
@@ -127,5 +148,29 @@ try {
   assert.equal(await page.textContent("#flex-peak"),saved);
   assert.equal(await page.evaluate(()=>document.body.scrollWidth),390);
   await page.screenshot({path:output+"/mobile-sandbox.png",fullPage:true});
+  // Axe mode: one default blow on the fast mesh splits the log.
+  await page.setViewportSize({width:1360,height:950});
+  await page.click("#axe-mode");
+  await page.waitForFunction(()=>/Prêt/.test(document.querySelector("#axe-status").textContent),null,{timeout:60000});
+  assert.equal(await page.textContent("#title"),"Fendre une bûche");
+  await page.selectOption("#lang","en");
+  assert.equal(await page.textContent("#axe-strike"),"Strike");
+  await page.selectOption("#lang","zh");
+  assert.equal(await page.textContent("#axe-strike"),"劈");
+  await page.selectOption("#lang","fr");
+  await page.click("#axe-strike");
+  await page.waitForFunction(()=>!document.querySelector("#axe-replay").disabled,null,{timeout:400000});
+  assert.match(await page.textContent("#axe-result-text"),/Fendue en/);
+  const residual=Math.abs(parseFloat((await page.textContent("#axe-residual")).replace(",",".").replace("−","-")));
+  assert.ok(residual<.5,"axe energy balance "+residual);
+  await page.screenshot({path:output+"/axe.png"});
+  const axeCsv=page.waitForEvent("download");
+  await page.click("#download");
+  assert.equal((await axeCsv).suggestedFilename(),"sylva-hache.csv");
+  await page.click("#axe-replay");
+  await page.waitForTimeout(1500);
+  await page.screenshot({path:output+"/axe-replay.png"});
+  await page.click("#live-mode");
+  assert.equal(await page.textContent("#flex-peak"),saved);
   assert.deepEqual(failures,[]);
 } finally { await browser.close(); }

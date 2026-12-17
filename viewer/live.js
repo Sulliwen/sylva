@@ -1,16 +1,18 @@
 import * as T from "three";
 import {Timber,DT,WIDTH,HEIGHT,N,maxTilt} from "./physics.js";
 import {apparatus} from "./live-geometry.js";
+import {t,num} from "./i18n.js";
 
 const el=id=>document.getElementById(id);
 const set=(id,text)=>{el(id).textContent=text;};
-const number=(n,d=1)=>n.toFixed(d).replace(".",",");
+const number=num;
+// Text keys in i18n.js: name, hint and title of each tool.
 const actions={
-  impact:["Impact","Clique sur le bois pour lancer la bille à cet endroit. Maintiens Ctrl et déplace la souris pour l’orienter, comme une fronde : la bille part à l’opposé de la souris. Les impacts se cumulent."],
-  press:["Pression","Maintiens le clic et déplace la bille sur le bois. Un clic court effectue une pression complète."],
-  grip:["Traction","Saisis le panneau ou un morceau détaché et glisse pour le déplacer. Relâche pour le laisser libre."],
-  hammer:["Marteau en acier","Maintiens le clic gauche pour charger la frappe, puis relâche-le. Plus tu le gardes enfoncé, plus le coup est rapide. Clique à droite pour rappeler le marteau à tout moment. La tête suit la souris, même pendant la frappe ou le retour."],
-  orbit:["Caméra","Glisse pour tourner autour du panneau. Zoome avec la molette ou pince avec deux doigts."]
+  impact:["impactName","impactHint","impactTitle"],
+  press:["pressName","pressHint","pressTitle"],
+  grip:["gripName","gripHint","gripTitle"],
+  hammer:["hammerName","hammerHint"],
+  orbit:["orbitName","orbitHint","orbitTitle"]
 };
 
 export function sandbox(scene,camera,controls,canvas,redraw) {
@@ -33,13 +35,13 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     const [dx,dy]=sim.ball.dir, s=Math.hypot(dx,dy);
     const degrees=Math.round(Math.asin(Math.min(1,s))*180/Math.PI);
     el("direction-reset").disabled=s===0;
-    if(!degrees) {set("direction-value",s?"Presque perpendiculaire":"Perpendiculaire");return;}
+    if(!degrees) {set("direction-value",t(s?"nearlyPerpendicular":"perpendicular"));return;}
     // The ball comes from the side opposite to its travel.
     const cx=-dx/s, cy=-dy/s;
-    const side=Math.abs(cx)>.38?(cx>0?"droite":"gauche"):"";
-    const level=Math.abs(cy)>.38?(cy>0?"haut":"bas"):"";
-    const from=level?"le "+level+(side?" à "+side:""):"la "+side;
-    set("direction-value",degrees+"° · depuis "+from);
+    const side=Math.abs(cx)>.38?(cx>0?"Right":"Left"):"";
+    const level=Math.abs(cy)>.38?(cy>0?"top":"bottom"):"";
+    const from=level?level+side:side.toLowerCase();
+    set("direction-value",degrees+"° · "+t("from")[from]);
   }
   function steerTo(e) {
     if(!locate(e,true)) return;
@@ -72,7 +74,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
   function showCharge(duration=0) {
     const power=Math.round(100*Math.min(1,duration/1.2));
     el("hammer-power-fill").style.width=power+"%";
-    set("hammer-power-value",hammerDown===null?"Relâché":number(chargeSpeed(duration),2)+" m/s");
+    set("hammer-power-value",hammerDown===null?t("released"):number(chargeSpeed(duration),2)+" m/s");
   }
   function showAim() {
     return hover || sim.time===0 || (mode==="hammer" && lock.checked);
@@ -111,24 +113,24 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     el("hammer-settings").hidden=mode!=="hammer" && !busy;
     if(el("hammer-settings").hidden) return;
     const slowed=h.dragImpulse>.01;
-    const withdrawal=h.assist?"Dégagement":slowed?"Retour freiné":"Retour";
-    const phase={idle:"Prêt",strike:"Frappe",hold:"En appui",return:withdrawal,stuck:"Tête coincée"}[h.state];
-    const label=phase+" · "+h.count+(h.count===1?" coup":" coups");
+    const withdrawal=t(h.assist?"freeing":slowed?"braked":"returning");
+    const phase={idle:t("idle"),strike:t("striking"),hold:t("holding"),return:withdrawal,stuck:t("stuck")}[h.state];
+    const label=phase+" · "+t("hits",h.count);
     if(el("hammer-status").textContent!==label) set("hammer-status",label);
     el("hammer-readout").dataset.state=h.state;
     el("extract").hidden=h.state!=="stuck";
-    let result=h.passed?"Tête passée":"Avance max. "+number(h.peak*1000,0)+" mm";
+    let result=h.passed?t("passed"):t("reach",number(h.peak*1000,0));
     if(!busy && h.count) {
-      if(h.assist) result+=" · Dégagement assisté";
-      else if(h.passed || slowed) result+=slowed?" · Retour freiné":" · Retour libre";
+      if(h.assist) result+=t("assisted");
+      else if(h.passed || slowed) result+=t(slowed?"brakedNote":"freeReturn");
     }
-    set("hammer-note",h.count?result:"Tête de 50 mm de diamètre");
+    set("hammer-note",h.count?result:t("headSize"));
     showCharge(hammerDown===null?0:Math.min(1.2,(performance.now()-hammerDown)/1000));
     if(mode==="hammer") {
-      const title={idle:lock.checked?"Clique pour frapper la cible":"Vise et clique pour frapper",
-        strike:"Frappe en cours",hold:"Relâche pour retirer la tête",
-        return:withdrawal,stuck:"Tête coincée dans le bois"};
-      set("title",sim.ball.state!=="idle"?"Retour de la bille":title[h.state]);
+      const title={idle:t(lock.checked?"titleLocked":"titleAim"),
+        strike:t("titleStrike"),hold:t("titleHold"),
+        return:withdrawal,stuck:t("titleStuck")};
+      set("title",sim.ball.state!=="idle"?t("ballReturn"):title[h.state]);
     }
   }
   function sync() {
@@ -143,13 +145,13 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     set("flex-peak",number(1000*sim.peak));
     set("live-broken",sim.broken);
     set("loose",number(sim.loose*2*sim.partMass*1000));
-    set("clock",paused?"Pause":sim.sleeping?(sim.time?"Au repos":"Prêt"):number(sim.time,2)+" s");
-    set("live-meta","Temps simulé "+number(sim.time,3)+" s · 1 080 points · Pas de "+number(DT*1000,2)+" ms");
+    set("clock",paused?t("paused"):sim.sleeping?t(sim.time?"resting":"ready"):number(sim.time,2)+" s");
+    set("live-meta",t("liveMeta",{time:number(sim.time,3),points:number(1080,0),dt:number(DT*1000,2)}));
     redraw();
   }
   function pause(on) {
     paused=on;
-    set("freeze",on?"▶ Reprendre":"Ⅱ Pause");
+    set("freeze",t(on?"resume":"pause"));
     el("freeze").setAttribute("aria-pressed",on);
     sync();
   }
@@ -187,19 +189,32 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     mode=action;
     canvas.dataset.tool=mode;
     for(const button of buttons) button.setAttribute("aria-pressed",button.dataset.action===mode);
-    set("hint",actions[mode][1]);
-    set("action-label",actions[mode][0]);
-    if(mode!=="hammer") set("title",({impact:"Clique pour lancer la bille",press:"Appuie et glisse sur le bois",
-      grip:"Tire sur le panneau",orbit:"Glisse pour faire tourner la vue"})[mode]);
+    describeTool();
     el("ball-settings").hidden=mode!=="impact" && mode!=="press";
     el("launch-settings").hidden=mode!=="impact";
     el("press-settings").hidden=mode!=="press";
     sync();
   }
+  function describeTool() {
+    set("hint",t(actions[mode][1]));
+    set("action-label",t(actions[mode][0]));
+    if(mode!=="hammer") set("title",t(actions[mode][2]));
+  }
+  // Rewrite every generated text in the current language.
+  function relabel() {
+    for(const input of sliders) input.oninput();
+    el("freeze").textContent=t(paused?"resume":"pause");
+    if(!active) {set("help",t("helpOrbit"));return;}
+    describeTool();
+    showDirection();
+    updateDimensions();
+    set("help",t("helpLive"));
+    sync();
+  }
   function show() {
     active=view.root.visible=true;
     updateDimensions();
-    set("help","Clic molette pour tourner · Molette pour zoomer");
+    set("help",t("helpLive"));
     choose(mode);
     home();
   }
@@ -207,7 +222,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     cancel();
     active=view.root.visible=false;
     delete canvas.dataset.tool;
-    set("help","Glisser pour tourner · Molette pour zoomer");
+    set("help",t("helpOrbit"));
   }
 
   // Without "anywhere", only hits on the panel count. The hammer may aim
@@ -364,7 +379,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
     plane.constant=-sim.thickness/2;
     thickness.value=mm;
     document.querySelector('output[for="thickness"]').textContent=mm+" mm · "+number(N*2*sim.partMass,2)+" kg";
-    set("specimen","En direct · 660 × 396 × "+mm+" mm");
+    set("specimen",t("liveSpecimen",mm));
   }
   function renew(depth) {
     cancel();
@@ -381,6 +396,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
   };
   el("freeze").onclick=()=>pause(!paused);
   el("single").onclick=()=>{pause(true);advance(4);};
+  const sliders=[];
   for(const [id,key,scale,unit,places] of [
     ["diameter","radius",.0005,"mm",0],["mass","mass",1,"kg",2],
     ["velocity","speed",1,"m/s",1],["depth","depth",.001,"mm",0],["gap","gap",.001,"mm",0],
@@ -397,6 +413,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
       sync();
     };
     input.oninput();
+    sliders.push(input);
   }
   el("fracture").onchange=()=>{
     sim.settings.fracture=el("fracture").checked;
@@ -409,6 +426,7 @@ export function sandbox(scene,camera,controls,canvas,redraw) {
   };
   el("live-grid").onchange=el("wear").onchange=sync;
   record();
-  return {show,hide,tick,csv,resize(){if(active && fitted) home();},
+  showDirection();
+  return {show,hide,tick,csv,relabel,resize(){if(active && fitted) home();},
           get active(){return active;}};
 }
