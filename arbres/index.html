@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Arbres au marteau</title>
+<title>Arbres : marteau et hache</title>
 <meta name="claude:search" content="Petit jeu en 3D dans une clairière où l'on frappe des troncs d'arbres au marteau. On s'approche d'un épicéa, d'un pin, d'un bouleau ou d'un chêne, on charge le coup en maintenant le clic, et chaque frappe laisse une bosse dans l'écorce. Un panneau affiche la force, la durée du contact, le rebond et la courbe force-temps calculés par un modèle d'écrasement du bois.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,6 +23,10 @@ header p{margin:0 0 10px;color:var(--muted);font-size:14px}
 nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 nav button{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 12px;border-radius:22px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
 nav button[aria-pressed=true]{background:var(--leaf);color:#13230f;border-color:var(--leaf)}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.tools button{font:600 15px Barlow,sans-serif;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.tools button[aria-pressed=true]{background:var(--accent);color:#1d0d06;border-color:var(--accent)}
+#regrow{margin-left:auto}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 label{display:block;font-size:14px;font-weight:600;margin-top:6px}
 label output{float:right;font-weight:500;color:var(--muted)}
@@ -55,34 +59,36 @@ details p{margin:6px 0}
 <div id="loading" data-t="loading">Chargement de la forêt…</div>
 <canvas id="scene" aria-label="Clairière en 3D avec quatre arbres à frapper" data-aria="canvas"></canvas>
 <header>
-<div class="top"><h1 data-t="title">Arbres au marteau</h1><select id="lang" aria-label="Langue" data-aria="language"><option value="fr">Français</option><option value="en">English</option><option value="zh">中文</option></select></div>
+<div class="top"><h1 data-t="title">Arbres : marteau et hache</h1><select id="lang" aria-label="Langue" data-aria="language"><option value="fr">Français</option><option value="en">English</option><option value="zh">中文</option></select></div>
 <p data-t="intro">Approche-toi d'un tronc, maintiens le clic gauche pour armer, relâche pour frapper.</p>
 <nav id="trees" aria-label="Aller vers un arbre" data-aria="trees"></nav>
+<div class="tools" role="group" aria-label="Outil" data-aria="tool"><button id="tool-hammer" aria-pressed="true" data-t="hammer">Marteau</button><button id="tool-axe" aria-pressed="false" data-t="axe">Hache</button><button id="regrow" data-t="regrow">↺ Arbres neufs</button></div>
 <label for="mass"><span data-t="mass">Masse de la tête</span> <output id="mass-out"></output></label>
 <input type="range" id="mass" min="0.3" max="3" step="0.05" value="0.6">
 <label for="base"><span data-t="base">Vitesse d'un clic court</span> <output id="base-out"></output></label>
-<input type="range" id="base" min="1" max="6" step="0.5" value="3">
-<p class="hint more" data-t="holdNote">Maintenir ajoute jusqu'à 5 m/s. Marteau de charpentier ≈ 0,6 kg, massette ≈ 1,5 kg.</p>
+<input type="range" id="base" min="1" max="9" step="0.5" value="3">
+<p class="hint more" id="hold-note" data-t="holdNote">Maintenir ajoute jusqu'à 5 m/s. Marteau de charpentier ≈ 0,6 kg, massette ≈ 1,5 kg.</p>
 <p class="hint more" data-t="moveNote">Avancer : Z Q S D, W A S D ou flèches, molette. Tourner la vue : glisser avec le clic molette ou le clic droit. Sur écran tactile : glisser pour tourner, toucher pour frapper.</p>
 </header>
 <section id="card" aria-live="polite">
 <h2 id="title">Épicéa · coup d'exemple</h2>
 <p id="tag">Frappe à 1,2 m de haut</p>
 <dl>
-<div><dt data-t="speed">Vitesse</dt><dd id="v-speed">–</dd></div>
-<div><dt data-t="energy">Énergie</dt><dd id="v-energy">–</dd></div>
-<div><dt data-t="peak">Force max</dt><dd id="v-peak" class="key">–</dd></div>
-<div><dt data-t="time">Contact</dt><dd id="v-time">–</dd></div>
-<div><dt data-t="dent">Bosse</dt><dd id="v-dent" class="key">–</dd></div>
-<div><dt data-t="rebound">Rebond</dt><dd id="v-rebound">–</dd></div>
-<div><dt data-t="pressure">Pression</dt><dd id="v-pressure">–</dd></div>
-<div><dt data-t="sway">Arbre au sommet</dt><dd id="v-sway">–</dd></div>
+<div><dt data-t="speed" data-h="speed" data-a="speed">Vitesse</dt><dd id="v-speed">–</dd></div>
+<div><dt data-t="energy" data-h="energy" data-a="energy">Énergie</dt><dd id="v-energy">–</dd></div>
+<div><dt data-t="peak" data-h="peak" data-a="cut">Force max</dt><dd id="v-peak" class="key">–</dd></div>
+<div><dt data-t="time" data-h="time" data-a="notch">Contact</dt><dd id="v-time">–</dd></div>
+<div><dt data-t="dent" data-h="dent" data-a="removed">Bosse</dt><dd id="v-dent" class="key">–</dd></div>
+<div><dt data-t="rebound" data-h="rebound" data-a="rebound">Rebond</dt><dd id="v-rebound">–</dd></div>
+<div><dt data-t="pressure" data-h="pressure" data-a="hinge">Pression</dt><dd id="v-pressure">–</dd></div>
+<div><dt data-t="sway" data-h="sway" data-a="blows">Arbre au sommet</dt><dd id="v-sway">–</dd></div>
 </dl>
 <div id="plot"><svg id="curve" role="img" aria-label="Force en fonction du temps pendant le contact" data-aria="curve"></svg><div id="tip"></div></div>
 <details>
 <summary data-t="model">Ce que calcule le modèle</summary>
 <p data-html="m1"><b>Le tronc ne plie pas.</b> Le contact dure environ une milliseconde. Pendant ce temps, seul le bois sous la tête s'écrase. L'arbre entier reçoit l'impulsion du coup et oscille au sommet de moins d'un millimètre. Ce déplacement est calculé et appliqué, mais il est invisible, comme en vrai.</p>
 <p data-html="m2"><b>Écrasement.</b> Chaque maille de 5 mm sous la face de 50 mm suit la loi de compression perpendiculaire au fil ajustée sur l'épicéa d'Aalto University (Zenodo 5721130). Elle est majorée de 1,5 pour l'appui du bois voisin, l'ordre de grandeur du coefficient kc,90 de l'Eurocode 5. La zone écrasée est supposée profonde de 50 mm. La déformation permanente se cumule d'un coup à l'autre, le bois tassé durcit.</p>
+<p data-html="m4"></p>
 <p data-html="m3"><b>Limites.</b> Seul l'épicéa est calibré. Pin, bouleau et chêne reprennent sa loi multipliée par le carré du rapport des densités : c'est une extrapolation. Les éprouvettes d'Aalto n'étaient pas du bois vert. L'écorce n'a pas de comportement propre, et les éclats sont décoratifs. Le coup agit selon la normale au tronc. Le frottement d'un coup en biais est ignoré. La fréquence propre des arbres (0,35 à 0,5 Hz) est supposée.</p>
 </details>
 </section>
@@ -91,13 +97,22 @@ details p{margin:6px 0}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script type="module">
 import {Bark,strike,species,sway} from "./impact.js";
+import {Trunk as Cut,fit as axeFit} from "./chop.js";
 {
 const T=window.THREE;
 const $=id=>document.getElementById(id);
 
 // Interface language: French, English or Simplified Chinese.
 const words={
-fr:{title:"Arbres au marteau",loading:"Chargement de la forêt…",canvas:"Clairière en 3D avec quatre arbres à frapper",
+fr:{title:"Arbres : marteau et hache",
+  tool:"Outil",hammer:"Marteau",axe:"Hache",regrow:"↺ Arbres neufs",
+  holdNoteAxe:"Maintenir ajoute jusqu'à 5 m/s. Hache d'abattage ≈ 1,6 kg. La coupe est horizontale.",
+  cut:"Coupe",notch:"Entaille",removed:"Bois enlevé",hinge:"Charnière",blows:"Coups",
+  curveAxe:"Résistance du bois en fonction de la profondeur pendant le coup",
+  falls:"Il tombe !",fallen:"Cet arbre est à terre : ↺ Arbres neufs",
+  chips:g=>"Un éclat saute : "+g+" g",
+  m4:"<b>Hache.</b> Chaque coup suit une loi d'énergie ajustée sur le calcul complet du mode Abattage de Sylva (épicéa vert, coupe cohésive en travers des fibres, joues d'acier avec frottement, simulés à la microseconde). L'énergie laissée dans le bois croît avec la profondeur atteinte : couper les fibres sous le tranchant, puis écarter et frotter les lèvres de l'entaille. La tête est repoussée par le bois (restitution 0,25). Le bois entre deux entailles proches saute. L'arbre tombe quand sa section la plus faible ne porte plus son poids et son inclinaison (section plastique, inclinaison de 2° supposée vers l'entaille).",
+loading:"Chargement de la forêt…",canvas:"Clairière en 3D avec quatre arbres à frapper",
   intro:"Approche-toi d'un tronc, maintiens le clic gauche pour armer, relâche pour frapper.",
   trees:"Aller vers un arbre",mass:"Masse de la tête",base:"Vitesse d'un clic court",
   holdNote:"Maintenir ajoute jusqu'à 5 m/s. Marteau de charpentier ≈ 0,6 kg, massette ≈ 1,5 kg.",
@@ -106,14 +121,22 @@ fr:{title:"Arbres au marteau",loading:"Chargement de la forêt…",canvas:"Clair
   curve:"Force en fonction du temps pendant le contact",model:"Ce que calcule le modèle",
   m1:"<b>Le tronc ne plie pas.</b> Le contact dure environ une milliseconde. Pendant ce temps, seul le bois sous la tête s'écrase. L'arbre entier reçoit l'impulsion du coup et oscille au sommet de moins d'un millimètre. Ce déplacement est calculé et appliqué, mais il est invisible, comme en vrai.",
   m2:"<b>Écrasement.</b> Chaque maille de 5 mm sous la face de 50 mm suit la loi de compression perpendiculaire au fil ajustée sur l'épicéa d'Aalto University (Zenodo 5721130). Elle est majorée de 1,5 pour l'appui du bois voisin, l'ordre de grandeur du coefficient kc,90 de l'Eurocode 5. La zone écrasée est supposée profonde de 50 mm. La déformation permanente se cumule d'un coup à l'autre, le bois tassé durcit.",
-  m3:"<b>Limites.</b> Seul l'épicéa est calibré. Pin, bouleau et chêne reprennent sa loi multipliée par le carré du rapport des densités : c'est une extrapolation. Les éprouvettes d'Aalto n'étaient pas du bois vert. L'écorce n'a pas de comportement propre, et les éclats sont décoratifs. Le coup agit selon la normale au tronc. Le frottement d'un coup en biais est ignoré. La fréquence propre des arbres (0,35 à 0,5 Hz) est supposée.",
+  m3:"<b>Limites.</b> Seul l'épicéa est calibré. Pin, bouleau et chêne reprennent sa loi multipliée par le carré du rapport des densités : c'est une extrapolation. Les éprouvettes d'Aalto n'étaient pas du bois vert. L'écorce n'a pas de comportement propre, et les éclats sont décoratifs. Le coup agit selon la normale au tronc. Le frottement d'un coup en biais est ignoré. La fréquence propre des arbres (0,35 à 0,5 Hz) est supposée. La hache : la loi est ajustée sur l'épicéa vert d'un calcul complet, les autres essences sont extrapolées ; la coupe est toujours horizontale, sur la largeur du tranchant (9 cm).",
   language:"Langue",
   species:{epicea:"Épicéa",pin:"Pin sylvestre",bouleau:"Bouleau",chene:"Chêne"},
   sample:" · coup d'exemple",blow:n=>" · coup n° "+n,
   height:z=>"à "+z+" m de haut",measured:"loi mesurée",extrapolated:"loi extrapolée",
   glancing:"Coup trop en biais : la tête glisse sur l'écorce",miss:"Dans le vide",
   far:"Trop loin : approche-toi du tronc",band:"Frappe entre 0,3 et 2,1 m de haut"},
-en:{title:"Hammer the trees",loading:"Loading the forest…",canvas:"3D clearing with four trees to strike",
+en:{title:"Trees: hammer and axe",
+  tool:"Tool",hammer:"Hammer",axe:"Axe",regrow:"↺ New trees",
+  holdNoteAxe:"Holding adds up to 5 m/s. Felling axe ≈ 1.6 kg. The cut is horizontal.",
+  cut:"Cut",notch:"Notch",removed:"Wood removed",hinge:"Hinge",blows:"Blows",
+  curveAxe:"Wood resistance against depth during the blow",
+  falls:"Timber!",fallen:"This tree is down: ↺ New trees",
+  chips:g=>"A chip flies off: "+g+" g",
+  m4:"<b>Axe.</b> Each blow follows an energy law fitted to the full computation of Sylva's Felling mode (green spruce, cohesive cut across the grain, steel cheeks with friction, simulated microsecond by microsecond). The energy left in the wood grows with the depth reached: cutting the fibres under the edge, then spreading and rubbing the lips of the cut. The head is pushed back by the wood (restitution 0.25). Wood between two close kerfs breaks out. The tree falls when its weakest section no longer carries its weight and lean (plastic section, a 2° lean toward the notch is assumed).",
+loading:"Loading the forest…",canvas:"3D clearing with four trees to strike",
   intro:"Walk up to a trunk, hold the left button to wind up, release to strike.",
   trees:"Go to a tree",mass:"Head mass",base:"Short-click speed",
   holdNote:"Holding adds up to 5 m/s. Framing hammer ≈ 0.6 kg, club hammer ≈ 1.5 kg.",
@@ -122,14 +145,22 @@ en:{title:"Hammer the trees",loading:"Loading the forest…",canvas:"3D clearing
   curve:"Force over time during contact",model:"What the model computes",
   m1:"<b>The trunk does not bend.</b> Contact lasts about a millisecond. During that time only the wood under the head is crushed. The whole tree takes the impulse of the blow and sways at the top by less than a millimetre. This motion is computed and applied, but it is invisible, as in real life.",
   m2:"<b>Crushing.</b> Each 5 mm cell under the 50 mm face follows the compression law perpendicular to the grain fitted to Aalto University's spruce data (Zenodo 5721130). It is raised by 1.5 for the support of the surrounding wood, the order of magnitude of the Eurocode 5 kc,90 factor. The crushed zone is assumed 50 mm deep. Permanent strain adds up from blow to blow, and the compacted wood hardens.",
-  m3:"<b>Limits.</b> Only spruce is calibrated. Pine, birch and oak reuse its law multiplied by the squared density ratio: this is an extrapolation. Aalto's specimens were not green wood. The bark has no behaviour of its own, and the flakes are decorative. The blow acts along the trunk's normal. Friction from a glancing blow is ignored. The trees' natural frequency (0.35 to 0.5 Hz) is assumed.",
+  m3:"<b>Limits.</b> Only spruce is calibrated. Pine, birch and oak reuse its law multiplied by the squared density ratio: this is an extrapolation. Aalto's specimens were not green wood. The bark has no behaviour of its own, and the flakes are decorative. The blow acts along the trunk's normal. Friction from a glancing blow is ignored. The trees' natural frequency (0.35 to 0.5 Hz) is assumed. The axe: its law is fitted to green spruce in a full computation, other species are extrapolated; the cut is always horizontal, over the width of the edge (9 cm).",
   language:"Language",
   species:{epicea:"Spruce",pin:"Scots pine",bouleau:"Birch",chene:"Oak"},
   sample:" · sample blow",blow:n=>" · blow no. "+n,
   height:z=>z+" m above the ground",measured:"measured law",extrapolated:"extrapolated law",
   glancing:"Too glancing: the head slides off the bark",miss:"Missed",
   far:"Too far: walk up to the trunk",band:"Strike between 0.3 and 2.1 m high"},
-zh:{title:"锤击树木",loading:"正在加载森林…",canvas:"有四棵可击打树木的三维林间空地",
+zh:{title:"树木：锤与斧",
+  tool:"工具",hammer:"锤子",axe:"斧头",regrow:"↺ 新的树",
+  holdNoteAxe:"按住最多再加 5 m/s。伐木斧 ≈ 1.6 kg。砍口为水平。",
+  cut:"砍入",notch:"切口",removed:"去除木材",hinge:"铰链",blows:"砍击",
+  curveAxe:"砍击过程中木材阻力随深度的变化",
+  falls:"树倒了！",fallen:"这棵树已倒：↺ 新的树",
+  chips:g=>"崩出一块木片："+g+" g",
+  m4:"<b>斧头。</b>每次砍击遵循一条能量规律，拟合自 Sylva 伐木模式的完整计算（生材云杉、横纹内聚切割、带摩擦的钢制斧颊，按微秒模拟）。留在木材中的能量随砍入深度增加：先切断刃下纤维，再撑开并摩擦切口两唇。斧头被木材推回（恢复系数 0.25）。两道相近切口之间的木材会崩出。当最薄弱截面承受不住树的自重与倾斜时树倒下（塑性截面，假定向切口倾斜 2°）。",
+loading:"正在加载森林…",canvas:"有四棵可击打树木的三维林间空地",
   intro:"走近树干，按住左键蓄力，松开即击打。",
   trees:"前往一棵树",mass:"锤头质量",base:"短按速度",
   holdNote:"按住最多再加 5 m/s。木工锤 ≈ 0.6 kg，八角锤 ≈ 1.5 kg。",
@@ -138,7 +169,7 @@ zh:{title:"锤击树木",loading:"正在加载森林…",canvas:"有四棵可击
   curve:"接触期间力随时间的变化",model:"模型计算了什么",
   m1:"<b>树干不会弯曲。</b>接触约持续一毫秒。在此期间，只有锤头下的木材被压溃。整棵树承受击打的冲量，树顶摆动不到一毫米。这个位移经过计算并已施加，但和现实中一样肉眼不可见。",
   m2:"<b>压溃。</b>50 mm 锤面下每个 5 mm 的网格都遵循横纹压缩规律，该规律拟合自阿尔托大学的云杉数据（Zenodo 5721130）。考虑周围木材的支撑，乘以 1.5，与欧洲规范 5 中 kc,90 系数的量级相当。假定压溃区深 50 mm。永久变形逐次累积，被压实的木材会硬化。",
-  m3:"<b>局限。</b>只有云杉经过标定。松树、桦树和橡树沿用其规律，并乘以密度比的平方：这是外推。阿尔托的试样不是新鲜湿材。树皮没有单独的力学行为，飞溅的碎片仅作装饰。击打沿树干法向作用，忽略斜向击打的摩擦。树木的固有频率（0.35 至 0.5 Hz）为假设值。",
+  m3:"<b>局限。</b>只有云杉经过标定。松树、桦树和橡树沿用其规律，并乘以密度比的平方：这是外推。阿尔托的试样不是新鲜湿材。树皮没有单独的力学行为，飞溅的碎片仅作装饰。击打沿树干法向作用，忽略斜向击打的摩擦。树木的固有频率（0.35 至 0.5 Hz）为假设值。斧头：规律拟合自生材云杉的完整计算，其他树种为外推；砍口始终水平，宽度为刃长（9 cm）。",
   language:"语言",
   species:{epicea:"云杉",pin:"欧洲赤松",bouleau:"垂枝桦",chene:"夏栎"},
   sample:" · 示例击打",blow:n=>" · 第 "+n+" 击",
@@ -169,6 +200,7 @@ renderer.setPixelRatio(Math.min(2,devicePixelRatio));
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFSoftShadowMap;
 renderer.outputEncoding=T.sRGBEncoding;
+renderer.localClippingEnabled=true;
 const scene=new T.Scene();
 scene.background=new T.Color(0xb9d6e6);
 scene.fog=new T.Fog(0xb9d6e6,18,70);
@@ -244,7 +276,7 @@ const trees=[];
 const place=[[-2.6,-1.6],[2.4,-2.2],[-.6,-4.4],[3.4,1.2]];
 const leaf={epicea:0x1f4a2c,pin:0x325c31,bouleau:0x74a03e,chene:0x44702c};
 species.forEach((kind,n)=>{
-  const R=kind.radius, bark=new Bark(R), H=kind.height;
+  const R=kind.radius, bark=new Bark(R), H=kind.height, cut=new Cut(R,kind);
   const root=new T.Group();
   root.position.set(place[n][0],0,place[n][1]);
   const sway0=new T.Group();
@@ -268,13 +300,33 @@ species.forEach((kind,n)=>{
   const band=new T.Mesh(geo,mat);
   band.castShadow=band.receiveShadow=true;
   function shape() {
+    const w=axeFit.edge/2;
     for(let i=0;i<=rows;i++) for(let j=0;j<=cols;j++) {
-      const v=i*(cols+1)+j, k=i*cols+(j%cols), d=bark.dent(k), r=R-d, a=j*bark.dth;
-      pos[3*v]=r*Math.cos(a); pos[3*v+1]=bark.low+i*bark.dz; pos[3*v+2]=r*Math.sin(a);
+      const v=i*(cols+1)+j, k=i*cols+(j%cols), d=bark.dent(k), a=j*bark.dth, y=bark.low+i*bark.dz;
+      let r=R-d;
       // Crushed bark turns pale tan, as the compressed outer bark opens
       // onto the lighter inner bark. Factors above 1 lighten the texture.
       const crush=Math.min(1,d/.0025);
-      col[3*v]=1+1.1*crush; col[3*v+1]=1+.8*crush; col[3*v+2]=1+.45*crush;
+      let c=[1+1.1*crush,1+.8*crush,1+.45*crush];
+      // Axe: removed wood is carved to the flat bottom of the notch and
+      // shows pale; a kerf shows as a dark slit, opened by the wedge.
+      for(const b of cut.blocks) {
+        const off=a-b.th, cs=Math.cos(off);
+        if(y<b.z0-1e-6 || y>b.z1+1e-6 || cs<=0 || Math.abs(R*Math.sin(off))>w) continue;
+        const flat=(R-b.depth)/cs;
+        if(flat<r) {r=Math.max(.2*R,flat); c=[2.3,1.95,1.45];}
+      }
+      for(const q of cut.kerfs) {
+        // The slit is as wide as the wedge a quarter of the way in, at least
+        // one row of the 5 mm surface grid; torn fresh wood rims it.
+        const off=a-q.th, cs=Math.cos(off), half=Math.max(bark.dz*1.05,.11*q.depth);
+        if(Math.abs(y-q.z)>half+bark.dz*1.1 || cs<=0 || Math.abs(R*Math.sin(off))>w || R*cs<R-q.depth) continue;
+        const inside=Math.abs(y-q.z)<=half;
+        c=inside?[.12,.08,.06]:[2.3,1.95,1.45];
+        if(inside) r=Math.min(r,R-Math.min(q.depth,.025));
+      }
+      pos[3*v]=r*Math.cos(a); pos[3*v+1]=y; pos[3*v+2]=r*Math.sin(a);
+      col[3*v]=c[0]; col[3*v+1]=c[1]; col[3*v+2]=c[2];
     }
     geo.attributes.position.needsUpdate=geo.attributes.color.needsUpdate=true;
     geo.computeVertexNormals();
@@ -295,7 +347,7 @@ species.forEach((kind,n)=>{
   else if(kind.id==="bouleau") for(let k=0;k<9;k++) crown(new T.IcosahedronGeometry(1,1),Math.cos(k*1.9)*1.2,H*.5+k*.75,Math.sin(k*1.9)*1.2,[1.6,2,1.6]);
   else for(let k=0;k<11;k++) crown(new T.IcosahedronGeometry(1,1),Math.cos(k*1.7)*(1.5+rnd()*2.5),H*.45+rnd()*5,Math.sin(k*1.7)*(1.5+rnd()*2.5),[2.4,1.8,2.4]);
   scene.add(root);
-  trees.push({kind,bark,root,sway0,band,shape,parts:[band,stump,upper],hits:0,motion:null});
+  trees.push({kind,bark,cut,root,sway0,band,mat,shape,parts:[band,stump,upper],hits:0,motion:null,fallen:null});
 });
 const hittable=trees.flatMap(t=>t.parts);
 
@@ -322,6 +374,49 @@ const arm=new T.Group(), hammer=new T.Group();
   arm.add(hammer);
   arm.position.set(.16,-.44,-.48);
   camera.add(arm);
+}
+// First-person felling axe, swung sideways: the handle lies across the
+// view at the blow, edge horizontal and parallel to it, as for a felling
+// cut. The pivot is at the hands, right of the view.
+const axeArm=new T.Group();
+{
+  const wood=new T.MeshStandardMaterial({color:0xc08a52,roughness:.6});
+  const steel=new T.MeshStandardMaterial({color:0x5d646b,metalness:.8,roughness:.38});
+  const bright=new T.MeshStandardMaterial({color:0xd5d9dc,metalness:.9,roughness:.25});
+  const handle=new T.Mesh(new T.CylinderGeometry(.014,.017,.62,12),wood);
+  handle.rotation.z=Math.PI/2; handle.position.x=-.31;
+  // Head: wedge from the eye (3 cm thick) to the edge, 9 cm along the handle.
+  const geo=new T.BufferGeometry(), L=.15, E=axeFit.edge, th=.03;
+  const v=[[-E/2,-th/2,.02],[E/2,-th/2,.02],[E/2,th/2,.02],[-E/2,th/2,.02],[-E/2,-.001,-L],[E/2,-.001,-L],[E/2,.001,-L],[-E/2,.001,-L]];
+  const f=[[0,1,2],[0,2,3],[4,6,5],[4,7,6],[0,4,5],[0,5,1],[3,2,6],[3,6,7],[1,5,6],[1,6,2],[0,3,7],[0,7,4]];
+  geo.setAttribute("position",new T.Float32BufferAttribute(f.flat().flatMap(i=>v[i]),3));
+  geo.computeVertexNormals();
+  const head=new T.Mesh(geo,steel);
+  head.position.x=-.6;
+  const edge=new T.Mesh(new T.BoxGeometry(E,.003,.012),bright);
+  edge.position.set(-.6,0,-L+.006);
+  axeArm.add(handle,head,edge);
+  axeArm.position.set(.36,-.21,-.55);
+  axeArm.visible=false;
+  camera.add(axeArm);
+}
+let tool="hammer";
+const toolMass={hammer:.6,axe:1.6}, toolBase={hammer:3,axe:6};
+function setTool(name) {
+  if(name===tool) return;
+  toolMass[tool]=$("mass").valueAsNumber; toolBase[tool]=$("base").valueAsNumber;
+  tool=name;
+  $("mass").value=toolMass[tool]; $("base").value=toolBase[tool];
+  for(const id of ["mass","base"]) $(id).oninput();
+  $("tool-hammer").setAttribute("aria-pressed",String(tool==="hammer"));
+  $("tool-axe").setAttribute("aria-pressed",String(tool==="axe"));
+  arm.visible=tool==="hammer"; axeArm.visible=tool==="axe";
+  $("hold-note").dataset.t=tool==="axe"?"holdNoteAxe":"holdNote";
+  for(const dt of document.querySelectorAll("dt[data-h]")) dt.dataset.t=tool==="axe"?dt.dataset.a:dt.dataset.h;
+  $("curve").dataset.aria=tool==="axe"?"curveAxe":"curve";
+  for(const dd of document.querySelectorAll("#card dd")) dd.textContent="–";
+  shown=null; reported=null; draw();
+  translate();
 }
 let headScale=1;
 function sizeHead() {
@@ -411,13 +506,13 @@ function draw() {
   const w=svg.clientWidth, h=svg.clientHeight;
   if(!w || !shown) {svg.innerHTML="";return;}
   const pad={l:34,r:8,t:8,b:20}, tr=shown.trace;
-  const tmax=tr[tr.length-1][0]*1000, fmax=Math.max(1,Math.ceil(shown.peak/2000)*2);
+  const tmax=Math.max(1e-3,tr[tr.length-1][0]*1000), fmax=Math.max(1,Math.ceil(shown.peak/2000)*2);
   const X=t=>pad.l+(t*1000/tmax)*(w-pad.l-pad.r), Y=f=>h-pad.b-(f/1000/fmax)*(h-pad.t-pad.b);
   const grid=[0,fmax/2,fmax].map(f=>`<line x1="${pad.l}" x2="${w-pad.r}" y1="${Y(f*1000)}" y2="${Y(f*1000)}" stroke="rgba(241,244,234,.14)"/><text x="${pad.l-6}" y="${Y(f*1000)+4}" fill="#b9c6b2" font-size="12" text-anchor="end">${fr(f,0)}</text>`).join("");
-  const step=tmax>2?1:.5, ticks=[];
+  const step=tmax>40?10:tmax>12?5:tmax>5?2:tmax>2?1:.5, ticks=[];
   for(let t=0;t<=tmax+1e-9;t+=step) ticks.push(`<text x="${X(t/1000)}" y="${h-4}" fill="#b9c6b2" font-size="12" text-anchor="middle">${fr(t,step<1?1:0)}</text>`);
   const line=tr.map(([t,f])=>`${X(t).toFixed(1)},${Y(f).toFixed(1)}`).join(" ");
-  svg.innerHTML=`${grid}${ticks.join("")}<text x="${w-pad.r}" y="${pad.t+10}" fill="#b9c6b2" font-size="12" text-anchor="end">kN · ms</text>
+  svg.innerHTML=`${grid}${ticks.join("")}<text x="${w-pad.r}" y="${pad.t+10}" fill="#b9c6b2" font-size="12" text-anchor="end">${shown.axe?"kN · mm":"kN · ms"}</text>
 <polyline points="${line}" fill="none" stroke="#ff7a52" stroke-width="2" stroke-linejoin="round"/>
 <line id="cross" y1="${pad.t}" y2="${h-pad.b}" stroke="#f1f4ea" stroke-width="1" visibility="hidden"/><circle id="dot" r="4" fill="#ff7a52" stroke="#0e1c14" stroke-width="2" visibility="hidden"/>`;
   svg.onpointermove=e=>{
@@ -430,7 +525,7 @@ function draw() {
     svg.querySelector("#cross").setAttribute("x1",cx); svg.querySelector("#cross").setAttribute("x2",cx);
     svg.querySelector("#dot").setAttribute("cx",cx); svg.querySelector("#dot").setAttribute("cy",cy);
     tip.style.display="block";
-    tip.textContent=fr(best[0]*1000,2)+" ms · "+fr(best[1]/1000,1)+" kN";
+    tip.textContent=shown.axe?fr(best[0]*1000,1)+" mm · "+fr(best[1]/1000,1)+" kN":fr(best[0]*1000,2)+" ms · "+fr(best[1]/1000,1)+" kN";
     tip.style.left=Math.min(w-tip.offsetWidth,Math.max(0,cx-tip.offsetWidth/2))+"px"; tip.style.top="-26px";
   };
   svg.onpointerleave=()=>{tip.style.display="none";for(const id of ["cross","dot"]) svg.querySelector("#"+id)?.setAttribute("visibility","hidden");};
@@ -477,6 +572,122 @@ function hit(t,point,dir,speed,mass,sample=false) {
     recoil=res.restitution;
   }
   return true;
+}
+
+// Axe blow: horizontal cut at the point struck, along the trunk's normal.
+// The tree's mass and first mode come from sway() (impact.js).
+const LEAN=2*Math.PI/180;
+function chop(t,point,dir,speed,mass) {
+  if(t.fallen) {toast(say("fallen"));return false;}
+  const local=t.root.worldToLocal(point.clone());
+  const th=(Math.atan2(local.z,local.x)+2*Math.PI)%(2*Math.PI), z=local.y;
+  const normal=new T.Vector3(Math.cos(th),0,Math.sin(th));
+  const cos=-dir.dot(normal);
+  if(cos<.26) {toast(say("glancing"));return false;}
+  const v=speed*cos, energy=.5*mass*v*v;
+  const res=t.cut.blow(th,z,energy);
+  t.hits++;
+  t.shape();
+  const treeMass=900*Math.PI*t.kind.radius**2*t.kind.height*.5;
+  const impulse=mass*v*(1+res.rebound);
+  t.motion={amp:sway(t.kind,impulse,z),dir:normal.clone().negate(),start:performance.now()};
+  const sec=t.cut.section(treeMass,t.kind.height,LEAN);
+  reportAxe(t,res,z,sec,v,energy);
+  knock(t.kind,{energy:energy*.4});
+  const n=normal.clone().applyQuaternion(t.root.quaternion);
+  spawnFlakes(point,n,Math.min(30,energy*.15),t.kind);
+  for(const c of res.chips) {
+    const g=c.volume*t.kind.density*1.9*1000;     // green wood, about 1.9 x basic density
+    toast(say("chips",fr(g,0)));
+    spawnChips(point,n,g);
+  }
+  recoil=res.rebound;
+  if(sec.falls) startFall(t,sec);
+  return true;
+}
+function reportAxe(t,res,z,sec,v,energy) {
+  const curve=[];
+  for(let i=0;i<=24;i++) {const d=res.from+(res.depth-res.from)*i/24; curve.push([d,res.force(d)]);}
+  shown={trace:curve,peak:res.peak,axe:true,from:res.from};
+  reported=null;
+  $("title").textContent=say("species")[t.kind.id]+say("blow",t.hits);
+  $("tag").textContent=`${t.kind.latin} · ${say("height",fr(z,2))} · ${say(t.kind.calibrated?"measured":"extrapolated")}`;
+  $("v-speed").textContent=fr(v,1)+" m/s";
+  $("v-energy").textContent=fr(energy,0)+" J";
+  $("v-peak").textContent=fr(res.cut*1000,1)+" mm";
+  $("v-time").textContent=fr(res.depth*1000,0)+" mm";
+  $("v-dent").textContent=fr(t.cut.removed*t.kind.density*1.9*1000,0)+" g";
+  $("v-rebound").textContent="e = "+fr(res.rebound,2);
+  $("v-pressure").textContent=fr(Math.min(999,sec.ratio*100),sec.ratio<.1?1:0)+" %";
+  $("v-sway").textContent=String(t.cut.blows);
+  draw();
+}
+// Wood chips: pale, larger than bark flakes, about one per 4 g.
+const chipGeo=new T.BoxGeometry(.035,.012,.025);
+function spawnChips(point,normal,grams) {
+  const mat=new T.MeshLambertMaterial({color:0xe3c79a,transparent:true});
+  for(let i=0;i<Math.min(12,Math.max(1,Math.round(grams/4)));i++) {
+    const f=new T.Mesh(chipGeo,mat);
+    f.position.copy(point);
+    const v=normal.clone().multiplyScalar(1.2+rnd()*1.8).add(new T.Vector3(rnd()-.5,rnd()*1.2,rnd()-.5));
+    scene.add(f);
+    flakes.push({f,v,spin:new T.Vector3(rnd()*16,rnd()*16,rnd()*16),life:0});
+  }
+}
+
+// The tree goes over about its hinge: rigid rotation driven by its weight,
+// centre of mass at 0.4 H, moment of inertia about the foot 0.25 m H².
+// The band is drawn twice with clipping planes so the part above the cut
+// turns with the tree.
+function startFall(t,sec) {
+  const fx=sec.fx, fz=sec.fy, plane=sec.plane;
+  const pivot=new T.Vector3(fx*sec.hinge,plane,fz*sec.hinge);
+  const faller=new T.Group(), inner=new T.Group();
+  faller.position.copy(pivot); inner.position.copy(pivot).negate();
+  faller.add(inner); t.sway0.add(faller);
+  const topBand=new T.Mesh(t.band.geometry,t.mat.clone());
+  topBand.castShadow=topBand.receiveShadow=true;
+  const keep=new T.Plane(new T.Vector3(0,-1,0),plane), above=new T.Plane(new T.Vector3(0,1,0),-plane);
+  t.mat.clippingPlanes=[keep.clone()]; topBand.material.clippingPlanes=[above.clone()];
+  const moved=t.sway0.children.filter(c=>c!==t.band && c!==faller && c!==t.parts[1]);
+  for(const c of moved) inner.add(c);
+  inner.add(topBand);
+  t.fallen={faller,inner,topBand,moved,keep,above,axis:new T.Vector3(fz,0,-fx),angle:0,rate:0,done:false};
+  t.motion=null; t.sway0.rotation.set(0,0,0);
+  toast(say("falls"));
+}
+function fallStep(t,dt) {
+  const f=t.fallen;
+  if(!f || f.done) return;
+  const H=t.kind.height;
+  let left=dt;
+  while(left>0) {
+    const h=Math.min(left,1/240);
+    f.rate+=9.81*.4*H/(.25*H*H)*Math.sin(f.angle+LEAN)*h;
+    f.angle+=f.rate*h;
+    left-=h;
+  }
+  if(f.angle>=Math.PI/2-.04) {f.angle=Math.PI/2-.04; f.done=true; knock(t.kind,{energy:400});}
+  f.faller.quaternion.setFromAxisAngle(f.axis,f.angle);
+  t.root.updateMatrixWorld(true);
+  t.mat.clippingPlanes[0].copy(f.keep).applyMatrix4(t.sway0.matrixWorld);
+  f.topBand.material.clippingPlanes[0].copy(f.above).applyMatrix4(f.inner.matrixWorld);
+}
+function regrow() {
+  for(const t of trees) {
+    const f=t.fallen;
+    if(f) {
+      for(const c of f.moved) t.sway0.add(c);
+      t.sway0.remove(f.faller);
+      f.topBand.material.dispose();
+      t.mat.clippingPlanes=[];
+      t.fallen=null;
+    }
+    t.cut.reset(); t.bark.plastic.fill(0); t.hits=0; t.motion=null; t.sway0.rotation.set(0,0,0);
+    t.shape();
+  }
+  for(const dd of document.querySelectorAll("#card dd")) dd.textContent="–";
+  shown=null; draw();
 }
 
 // Input: left button charges then strikes at the pointer. Middle or right
@@ -530,8 +741,9 @@ function finishSwing() {
   if(!aim.h) {toast(say("miss"));return;}
   const t=trees[aim.h.object.userData.tree];
   if(aim.h.distance>1.35) {toast(say("far"));return;}
-  if(aim.h.object!==t.band) {toast(say("band"));return;}
-  hit(t,aim.h.point,aim.dir,speed,$("mass").valueAsNumber);
+  if(aim.h.object!==t.band) {toast(say(t.fallen?"fallen":"band"));return;}
+  if(tool==="axe") chop(t,aim.h.point,aim.dir,speed,$("mass").valueAsNumber);
+  else hit(t,aim.h.point,aim.dir,speed,$("mass").valueAsNumber);
   pick(trees.indexOf(t));
 }
 
@@ -566,6 +778,9 @@ function frame(now) {
     if(k>=1) recoil=0;
   }
   arm.rotation.x=tilt;
+  // Axe: cocked to the right, swung across, kicked back by the rebound.
+  axeArm.rotation.y=.25+(tilt-.12)*1.6;
+  for(const t of trees) if(t.fallen) fallStep(t,dt);
   // Damped first-mode sway of each tree. Real amplitudes are well under a
   // millimetre at the top, so the tree visibly stays put.
   for(const t of trees) if(t.motion) {
@@ -603,6 +818,9 @@ function start(data={}) {
     for(const id of ["mass","base"]) $(id).oninput();
     if(reported) {const [t,res,z,top,sample,hits]=reported, now=t.hits; t.hits=hits; report(t,res,z,top,sample); t.hits=now;}
   };
+  $("tool-hammer").onclick=()=>setTool("hammer");
+  $("tool-axe").onclick=()=>setTool("axe");
+  $("regrow").onclick=regrow;
   stand(0);
   if(typeof data.x==="number") Object.assign(me,{x:data.x,z:data.z,yaw:data.yaw,pitch:data.pitch});
   window.claude?.hot?.snapshot?.(()=>({mass:$("mass").value,base:$("base").value,x:me.x,z:me.z,yaw:me.yaw,pitch:me.pitch}));
