@@ -6,7 +6,16 @@ import {corner} from "./log.js";
 import {STATE} from "./kernel.js";
 import {wgsl} from "./gpu-shader.js";
 
-const CELL=49, NODE=12, ADJ=20;
+// Layouts, in blocks of four numbers. Cell (15 blocks): plastic strain and
+// crushing work, strain and heat, shear and stored energy, viscous strains
+// (3, the first with the stabilisation energy), viscous shears (3),
+// gradient F (3 columns), stress P (3 columns). Crack (3): damage, lost
+// energy, stored energy and friction. Node (3): u and impulse on the head
+// along u, v and impulse along b, normal force and dissipated energies.
+const CELL=60, NODE=12, CRACK=12, ADJ=20;
+const LAW=52, GEO=56;
+// Place of number k of the Trunk's cell state (kernel.js).
+const slot=Int32Array.from({length:STATE},(_,k)=>k<27?4*Math.floor(k/3)+k%3:k===27?3:7);
 const STATE_WORDS=512+32;      // Head struct
 
 export async function openGpu() {
@@ -32,31 +41,35 @@ export class GpuTrunk {
     this.error=null; gpu.device.lost.then(i=>{this.error??="device lost: "+i.message;});
     gpu.device.onuncapturederror=e=>{this.error??=e.error.message;};
     const nc=trunk.cellCount, B=GPUBufferUsage;
-    this.maxNodes=Math.min(trunk.capacity,trunk.nodes+6000); this.maxCracks=5000;
-    const w=trunk.K.w, K=[...trunk.K.C,...trunk.K.G];
-    for(const h of w.crush) K.push(h.yieldStress,h.saturation,h.exponent,h.slope,h.onset,h.densification);
-    K.push(...w.tau,...w.relaxation,w.rateGain,w.rateScale,w.minVolume,w.barrier);
+    this.maxNodes=Math.min(trunk.capacity,trunk.nodes+6000); this.maxCracks=trunk.cracks.length+5000;
+    const w=trunk.K.w, k=trunk.K, c=k.C, K=[c[0],c[1],c[2],0,c[3],c[4],c[5],0,c[6],c[7],c[8],0,
+      ...k.G,w.rateGain,...w.tau,w.rateScale,...w.relaxation,w.minVolume];
+    for(const h of w.crush) K.push(h.yieldStress,h.saturation,h.exponent,h.slope,h.onset,h.densification,0,0);
+    K.push(w.barrier,0,0,0);
     const kinds=[...new Set(trunk.flat)], index=new Map(kinds.map((g,i)=>[g,i]));
     this.geo=Int32Array.from(trunk.flat,g=>index.get(g));
-    this.base=40+43*kinds.length;
+    this.base=LAW+GEO*kinds.length;
     const nf=trunk.faces.length;
-    this.C=new Float32Array(this.base+12*this.maxCracks+4*nf+6*8*this.maxCracks);
+    this.C=new Float32Array(this.base+12*this.maxCracks+4*nf+8*8*this.maxCracks);
     this.C.set(K);
-    kinds.forEach((g,i)=>this.C.set([...g.scale,g.volume,...g.B,...g.plane[0],...g.plane[1],...g.plane[2],...g.cubic],40+43*i));
+    const columns=m=>[m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0];
+    kinds.forEach((g,i)=>this.C.set([...g.scale,g.volume,...columns(g.B),...g.plane.flatMap(columns),...g.cubic,0],LAW+GEO*i));
     this.L=new Int32Array(9*nc+ADJ*this.maxNodes+9*this.maxCracks+4*nf+26*8*this.maxCracks+this.maxNodes+10*nf);
     this.D=new Float32Array(8*this.maxNodes);
     this.N=new Float32Array(NODE*this.maxNodes);
-    this.S=new Float32Array(CELL*nc+10*this.maxCracks);
-    this.F=new Float32Array(24*(nc+this.maxCracks));
+    this.S=new Float32Array(CELL*nc+CRACK*this.maxCracks);
+    this.F=new Float32Array(32*(nc+this.maxCracks));
     const make=(size,use)=>gpu.device.createBuffer({size,usage:use|B.COPY_DST|B.COPY_SRC});
     this.par=make(256,B.UNIFORM);
     this.buf={}; for(const k of ["C","L","D","N","S","F"]) this.buf[k]=make(this[k].byteLength,B.STORAGE);
     this.buf.T=make(4*STATE_WORDS,B.STORAGE);
     this.bind=gpu.device.createBindGroup({layout:gpu.group,
       entries:[this.par,...["C","L","D","N","S","F","T"].map(k=>this.buf[k])].map((buffer,binding)=>({binding,resource:{buffer}}))});
-    this.stage=gpu.device.createBuffer({size:4*STATE_WORDS+this.N.byteLength+this.S.byteLength+24*nc*4,usage:B.MAP_READ|B.COPY_DST});
+    this.stage=gpu.device.createBuffer({size:4*STATE_WORDS+this.N.byteLength+this.S.byteLength+32*nc*4,usage:B.MAP_READ|B.COPY_DST});
     this.stats={events:0,steps:0,upload:0,sync:0};
   }
+  // Room left for another blow.
+  roomy(T) {return T.cracks.length+2500<this.maxCracks && (T.nodes+3000<this.maxNodes || this.maxNodes===T.capacity);}
   destroy() {this.par.destroy(); this.stage.destroy(); for(const k in this.buf) this.buf[k].destroy();}
 
   // Load the trunk on the card. all: state too, otherwise connectivity only.
@@ -70,7 +83,7 @@ export class GpuTrunk {
     const oAdj=9*nc, fill=new Uint8Array(nv);
     L.fill(-1,oAdj,oAdj+ADJ*nv);
     const add=(n,slot)=>{if(fill[n]>=ADJ) throw new Error("Node adjacency exceeded"); L[oAdj+ADJ*n+fill[n]++]=slot;};
-    for(let e=0;e<nc;e++) if(!T.eroded[e]) for(let p=0;p<8;p++) add(T.cn[8*e+p],24*e+3*p);
+    for(let e=0;e<nc;e++) if(!T.eroded[e]) for(let p=0;p<8;p++) add(T.cn[8*e+p],8*e+p);
     const oKi=oAdj+ADJ*nv, oKf=this.base, oKd=CELL*nc, nk=T.cracks.length;
     for(let c=0;c<nk;c++) {
       const z=T.cracks[c], f=T.faces[z.face], k=f.axis, h=T.geo[f.a].h, o=oKi+9*c;
@@ -79,11 +92,11 @@ export class GpuTrunk {
       for(let p=0;p<4;p++) {
         L[o+p]=T.cn[8*f.a+corner(k,1,p)]; L[o+4+p]=T.cn[8*f.b+corner(k,0,p)];
       }
-      if(!z.dead) for(let p=0;p<8;p++) add(L[o+p],24*(nc+c)+3*p); else L[o]=-1;
+      if(!z.dead) for(let p=0;p<8;p++) add(L[o+p],8*(nc+c)+p); else L[o]=-1;
       L[o+8]=lig;
       C.set([...f.law.failureGap,...f.law.stiffness,f.area,f.modulus,h[k],h[(k+1)%3],h[(k+2)%3],0],oKf+12*c);
-      for(let p=0;p<4;p++) {S[oKd+10*c+p]=z.sample[p].damage; S[oKd+10*c+4+p]=z.sample[p].lost;}
-      S[oKd+10*c+8]=z.storedE||0; S[oKd+10*c+9]=0;
+      for(let p=0;p<4;p++) {S[oKd+CRACK*c+p]=z.sample[p].damage; S[oKd+CRACK*c+4+p]=z.sample[p].lost;}
+      S[oKd+CRACK*c+8]=z.storedE||0; S[oKd+CRACK*c+9]=0;
     }
     // Intact faces (stress criterion).
     const oFi=oKi+9*nk, oFf=oKf+12*nk; let nf=0;
@@ -121,25 +134,25 @@ export class GpuTrunk {
       D[o+7]=loose[i]?0:1;
       D[o]=T.X[3*i]; D[o+1]=T.X[3*i+1]; D[o+2]=T.X[3*i+2];
       D[o+3]=T.fixed[i]||T.dead[i]?0:1/T.mass[i]; D[o+4]=T.area[i]; D[o+5]=T.lip[i]; D[o+6]=T.side[i];
-      for(let k=0;k<3;k++) {N[n+k]=T.x[3*i+k]-T.X[3*i+k]; N[n+3+k]=T.v[3*i+k];}
-      N.fill(0,n+6,n+12);
+      for(let k=0;k<3;k++) {N[n+k]=T.x[3*i+k]-T.X[3*i+k]; N[n+4+k]=T.v[3*i+k];}
+      N[n+3]=N[n+7]=0; N.fill(0,n+8,n+12);
     }
     if(!this.loaded) {
-      for(let e=0;e<nc;e++) for(let k=0;k<STATE;k++) S[CELL*e+k]=T.S[STATE*e+k];
+      for(let e=0;e<nc;e++) for(let k=0;k<STATE;k++) S[CELL*e+slot[k]]=T.S[STATE*e+k];
       q.writeBuffer(this.buf.S,0,S,0,CELL*nc); this.loaded=true;
     }
     const H=new ArrayBuffer(4*STATE_WORDS), s=new Float32Array(H,2048,32);
     if(t) {this.origin=t.nose.slice(); s[2]=t.vx; s[3]=t.vz; s[4]=T.time-t.start; s[6]=this.clampMax||0; s[7]=this.still||0; s[10]=t.peak;}
     s[14]=steps;
     const P=new ArrayBuffer(256), u=new Uint32Array(P), g=new Float32Array(P);
-    u.set([nc,nv,nk,nf,nr,nt,nu,ne,oAdj,oKi,oFi,oRi,oLi,oKf,oFf,oRf,oKd,t?1:0]);
+    u.set([nc,nv,nk,nf,nr,nt,nu,ne,oAdj,oKi,oFi,oRi,oLi,oKf/4,oFf/4,oRf/4,oKd/4,t?1:0]);
     g[18]=this.dt=T.dt; g[19]=keep;
     if(t) {g.set(t.nose,20); g.set(t.u,24); g.set(t.a,28); g.set(t.b,32); g.set(t.half,36); g[39]=t.radius;
       g.set([t.taper,t.width,t.mass,t.stiffness,t.damping,t.friction,t.edgeStress,limit],40);}
     q.writeBuffer(this.par,0,P);
-    q.writeBuffer(this.buf.C,0,C,0,oRf+6*nr); q.writeBuffer(this.buf.L,0,L,0,oLi+nt+5*(nu+ne));
+    q.writeBuffer(this.buf.C,0,C,0,oRf+8*nr); q.writeBuffer(this.buf.L,0,L,0,oLi+nt+5*(nu+ne));
     q.writeBuffer(this.buf.D,0,D,0,8*nv); q.writeBuffer(this.buf.N,0,N,0,NODE*nv);
-    if(nk) q.writeBuffer(this.buf.S,4*oKd,S,oKd,10*nk);
+    if(nk) q.writeBuffer(this.buf.S,4*oKd,S,oKd,CRACK*nk);
     q.writeBuffer(this.buf.T,0,H);
     this.count={cells:Math.ceil(nc/64),faces:Math.ceil((nk+nr+nf)/64),nodes:Math.ceil(nv/64)};
     this.stats.upload+=performance.now()-t0;
@@ -154,10 +167,10 @@ export class GpuTrunk {
       for(const [d,sg0,fi] of T.inPlane(g)) {
         if(fi<0 || T.faces[fi].crack>=0) continue;
         const f=T.faces[fi]; if(T.eroded[f.a] || T.eroded[f.b]) continue;
-        const sg=-sg0, k=f.axis, e=3-k-d, bit=sg>0?1:0, i=oRi+26*nr, o=oRf+6*nr;
+        const sg=-sg0, k=f.axis, e=3-k-d, bit=sg>0?1:0, i=oRi+26*nr, o=oRf+8*nr;
         const plane=T.X[3*T.cn[8*f.a+(1<<k)]+k];
         L.fill(0,i,i+26); L[i]=f.a; L[i+1]=f.b; L[i+2]=k; L[i+3]=fi;
-        C.set([...f.law.energy,Math.sqrt(T.geo[f.a].h[d]/T.geo[g.a].h[d]),0,0],o);
+        C.set([...f.law.energy,Math.sqrt(T.geo[f.a].h[d]/T.geo[g.a].h[d]),0,0,0,0],o);
         let any=false;
         for(const be of [0,1]) {
           const q=i+4+11*be, low=(bit<<d)|(be<<e), tip=T.cn[8*f.a+((1<<k)|low)]; L[q]=-1;
@@ -167,7 +180,7 @@ export class GpuTrunk {
           for(let p=0;p<8;p++) {
             const cell=T.stars[8*v+p]; if(cell<0 || T.eroded[cell] || T.cn[8*cell+p]!==tip) continue;
             const below=T.center[3*cell+k]<plane;
-            L[q+2+p]=(below?-1:1)*(24*cell+3*p+1);
+            L[q+2+p]=(below?-1:1)*(8*cell+p+1);
             if(below && (p>>k&1)) {const f2=T.cface[3*cell+k]; if(f2>=0 && T.faces[f2].crack<0) area+=.5*T.faces[f2].area;}
           }
           if(area<=0) continue;
@@ -191,7 +204,7 @@ export class GpuTrunk {
       }
       pass.end();
     }
-    const nb=4*NODE*T.nodes, sb=4*(CELL*T.cellCount+10*T.cracks.length), fb=full?4*24*T.cellCount:0, hb=4*STATE_WORDS;
+    const nb=4*NODE*T.nodes, sb=4*(CELL*T.cellCount+CRACK*T.cracks.length), fb=full?4*32*T.cellCount:0, hb=4*STATE_WORDS;
     c.copyBufferToBuffer(this.buf.T,0,this.stage,0,hb);
     c.copyBufferToBuffer(this.buf.N,0,this.stage,hb,nb);
     if(full) {c.copyBufferToBuffer(this.buf.S,0,this.stage,hb+nb,sb); c.copyBufferToBuffer(this.buf.F,0,this.stage,hb+nb+sb,fb);}
@@ -209,7 +222,7 @@ export class GpuTrunk {
   // Positions, velocities and the head, from the last reading.
   nodes(h) {
     const T=this.trunk, N=this.N, t=T.tool, s=h.s;
-    for(let i=0;i<T.nodes;i++) for(let k=0;k<3;k++) {T.x[3*i+k]=T.X[3*i+k]+N[NODE*i+k]; T.v[3*i+k]=N[NODE*i+3+k];}
+    for(let i=0;i<T.nodes;i++) for(let k=0;k<3;k++) {T.x[3*i+k]=T.X[3*i+k]+N[NODE*i+k]; T.v[3*i+k]=N[NODE*i+4+k];}
     if(t) {
       for(let k=0;k<3;k++) t.nose[k]=this.origin[k]+s[0]*t.u[k]+s[1]*t.b[k];
       t.vx=s[2]; t.vz=s[3]; t.peak=s[10]; T.time=t.start+s[4];
@@ -223,16 +236,16 @@ export class GpuTrunk {
     E.bulk=E.stabilization=E.crushing=E.relaxation=E.interface=E.cracking=E.contact=E.gravity=0;
     for(let e=0;e<nc;e++) if(!T.eroded[e]) {
       const o=CELL*e, vol=T.geo[e].volume;
-      for(let k=0;k<STATE;k++) T.S[STATE*e+k]=S[o+k];
-      for(let k=0;k<9;k++) {T.cellF[9*e+k]=S[o+29+k]; T.cellP[9*e+k]=S[o+38+k];}
-      T.bulk[e]=S[o+47]; T.stab[e]=S[o+48];
-      E.bulk+=S[o+47]; E.stabilization+=S[o+48]; E.crushing+=S[o+27]*vol; E.relaxation+=S[o+28]*vol;
+      for(let k=0;k<STATE;k++) T.S[STATE*e+k]=S[o+slot[k]];
+      for(let k=0;k<9;k++) {const j=4*Math.floor(k/3)+k%3; T.cellF[9*e+k]=S[o+36+j]; T.cellP[9*e+k]=S[o+48+j];}
+      for(let p=0;p<8;p++) for(let k=0;k<3;k++) T.localForce[24*e+3*p+k]=F[32*e+4*p+k];
+      T.bulk[e]=S[o+11]; T.stab[e]=S[o+15];
+      E.bulk+=S[o+11]; E.stabilization+=S[o+15]; E.crushing+=S[o+3]*vol; E.relaxation+=S[o+7]*vol;
     }
-    T.localForce.set(F.subarray(0,24*nc));
     const oKd=CELL*nc;
     T.cracks.forEach((z,c)=>{
       if(z.dead) return;
-      const o=oKd+10*c, area=T.faces[z.face].area*.25;
+      const o=oKd+CRACK*c, area=T.faces[z.face].area*.25;
       z.storedE=S[o+8]; z.lostE=0;
       for(let p=0;p<4;p++) {z.sample[p].damage=S[o+p]; z.sample[p].lost=S[o+4+p]; z.lostE+=S[o+4+p]*area;}
       E.interface+=z.storedE; E.cracking+=z.lostE; E.friction+=S[o+9];

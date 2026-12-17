@@ -80,7 +80,11 @@ Aucune mesure publiée ne donne la vitesse d’une hache d’abattage. 9,6 m/s e
 
 Après chaque coup, si la hache reste **plantée**, maintenir **Retirer la hache** applique une force croissante jusqu’à la traction maximale. Le bois détaché de la souche et du tronc tombe en copeaux, retirés du calcul ; leur énergie est comptée dans « matière enlevée ». Le bois revient ensuite au repos. Le bandeau indique la profondeur de la dernière coupe, celle de l’entaille, la masse enlevée et la part de la charnière sollicitée. Quand le moment du poids de l’arbre dépasse la capacité plastique de la section restante, l’arbre tombe en pivotant sur la charnière.
 
-Avec WebGPU (Chrome ou Edge à jour), le coup est calculé sur la carte graphique et s’affiche au ralenti pendant le calcul : 4 à 10 s par coup sur une GTX 1060, retour au repos compris. Sans WebGPU, le calcul se fait sur le processeur, en 1 à 3 min par coup. La ligne sous la vue indique lequel des deux est utilisé. Abattre un arbre demande des centaines de coups : le bac à sable sert surtout à étudier une entaille. Voir [la validation de l’abattage](docs/validation.md#abattage) pour le modèle, les résultats et les limites.
+Avec WebGPU (Chrome ou Edge à jour), l’impact se joue à sa vitesse réelle. Un coup demande 2 à 6 s de calcul sur une GTX 1060, pour 4 à 10 ms de choc : il est donc calculé d’avance, dès que la lame est placée, sur une copie du tronc. Au clic, la hache s’arme et frappe en 0,6 s. Si le calcul n’est pas fini, elle attend levée. Changer de visée ou de réglage relance la préparation. « Revoir au ralenti » rejoue le dernier coup en quatre secondes.
+
+Quand la hache reste plantée, maintenir le clic dessus (ou le bouton « Retirer la hache ») : la traction monte jusqu’à la libérer, puis on peut frapper de nouveau.
+
+Sans WebGPU, le calcul se fait sur le processeur, en 1 à 3 min par coup. La ligne sous la vue indique lequel des deux est utilisé. Abattre un arbre demande des centaines de coups : le bac à sable sert surtout à étudier une entaille. Voir [la validation de l’abattage](docs/validation.md#abattage) pour le modèle, les résultats et les limites.
 
 La démo [Arbres](demos/arbres/index.html) propose le marteau et la hache. Sa hache utilise une loi d’énergie ajustée sur ces calculs, en temps réel.
 

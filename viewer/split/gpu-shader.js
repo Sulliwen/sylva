@@ -8,6 +8,8 @@
 // topology is then changed by log.js on the CPU (see gpu.js).
 // Buffers: C constants and geometry, L connectivity, D node constants,
 // N nodes (u, v, impulses, energies), S cells then cracks, F forces, T head.
+// Everything is read in blocks of four numbers (layouts in gpu.js): one
+// memory access instead of four.
 export const wgsl=`
 struct Par {
   nc:u32, nv:u32, nk:u32, nf:u32, nr:u32, nt:u32, nu:u32, ne:u32,
@@ -17,23 +19,23 @@ struct Par {
 }
 struct Head {flag:atomic<u32>, count:atomic<u32>, ids:array<u32,510>, s:array<f32,32>}
 @group(0) @binding(0) var<uniform> p:Par;
-@group(0) @binding(1) var<storage,read> C:array<f32>;
+@group(0) @binding(1) var<storage,read> C:array<vec4f>;
 @group(0) @binding(2) var<storage,read> L:array<i32>;
-@group(0) @binding(3) var<storage,read> D:array<f32>;
-@group(0) @binding(4) var<storage,read_write> N:array<f32>;
-@group(0) @binding(5) var<storage,read_write> S:array<f32>;
-@group(0) @binding(6) var<storage,read_write> F:array<f32>;
+@group(0) @binding(3) var<storage,read> D:array<vec4f>;
+@group(0) @binding(4) var<storage,read_write> N:array<vec4f>;
+@group(0) @binding(5) var<storage,read_write> S:array<vec4f>;
+@group(0) @binding(6) var<storage,read_write> F:array<vec4f>;
 @group(0) @binding(7) var<storage,read_write> T:Head;
 fn ask(id:u32,kind:u32) {let i=atomicAdd(&T.count,1u); if(i<510u) {T.ids[i]=id*4u+kind;} atomicStore(&T.flag,1u);}
-fn disp(n:u32)->vec3f {return vec3f(N[12*n],N[12*n+1],N[12*n+2]);}
-fn velo(n:u32)->vec3f {return vec3f(N[12*n+3],N[12*n+4],N[12*n+5]);}
-fn ref3(n:u32)->vec3f {return vec3f(D[8*n],D[8*n+1],D[8*n+2]);}
-fn cellF(e:u32,k:u32)->vec3f {let o=49u*e+29u+3u*k; return vec3f(S[o],S[o+1],S[o+2]);}
-fn cellP(e:u32,k:u32)->vec3f {let o=49u*e+38u+3u*k; return vec3f(S[o],S[o+1],S[o+2]);}
+fn disp(n:u32)->vec3f {return N[3*n].xyz;}
+fn velo(n:u32)->vec3f {return N[3*n+1].xyz;}
+fn ref3(n:u32)->vec3f {return D[2*n].xyz;}
+fn invm(n:u32)->f32 {return D[2*n].w;}
+fn cellF(e:u32,k:u32)->vec3f {return S[15u*e+9u+k].xyz;}
+fn cellP(e:u32,k:u32)->vec3f {return S[15u*e+12u+k].xyz;}
 fn unit(v:vec3f)->vec3f {return v/max(1e-14,length(v));}
-fn k3(i:u32)->vec3f {return vec3f(C[i],C[i+1],C[i+2]);}
-fn res(i:u32,q:f32)->f32 {let h=12u+6u*i; let o=max(0.,q-C[h+4]); return C[h]+C[h+1]*(1.-exp(-C[h+2]*q))+C[h+3]*q+C[h+5]*o*o;}
-fn der(i:u32,q:f32)->f32 {let h=12u+6u*i; return C[h+1]*C[h+2]*exp(-C[h+2]*q)+C[h+3]+2.*C[h+5]*max(0.,q-C[h+4]);}
+fn res(i:u32,q:f32)->f32 {let a=C[6u+2u*i]; let b=C[7u+2u*i]; let o=max(0.,q-b.x); return a.x+a.y*(1.-exp(-a.z*q))+a.w*q+b.y*o*o;}
+fn der(i:u32,q:f32)->f32 {let a=C[6u+2u*i]; let b=C[7u+2u*i]; return a.y*a.z*exp(-a.z*q)+a.w+2.*b.y*max(0.,q-b.x);}
 fn incr(i:u32,q:f32,drive:f32,M:f32,gain:f32,rdt:f32)->f32 {
   let ex=drive-res(i,q); if(ex<=0.) {return 0.;}
   var lo=0.; var hi=ex/M; var d=ex/(M+der(i,q));
@@ -46,108 +48,107 @@ fn incr(i:u32,q:f32,drive:f32,M:f32,gain:f32,rdt:f32)->f32 {
   }
   return d;
 }
-fn gs(o:u32)->vec3f {return vec3f(S[o],S[o+1],S[o+2]);}
-fn ss(o:u32,v:vec3f) {S[o]=v.x;S[o+1]=v.y;S[o+2]=v.z;}
 @compute @workgroup_size(64) fn elem(@builtin(global_invocation_id) id:vec3u) {
   let e=id.x; if(e>=p.nc || T.s[15]!=0.) {return;}
-  if(L[9u*e+8u]<0) {for(var i=0u;i<24u;i++) {F[24u*e+i]=0.;} return;}
-  let dt=p.dt; let o=49u*e; let go=40u+43u*(u32(L[9u*e+8u])&0xffffffu);
+  if(L[9u*e+8u]<0) {for(var i=0u;i<8u;i++) {F[8u*e+i]=vec4f(0.);} return;}
+  let dt=p.dt; let o=15u*e; let go=13u+14u*(u32(L[9u*e+8u])&0xffffffu);
   var U:array<vec3f,8>;
-  for(var i=0u;i<8u;i++) {let n=12u*u32(L[9u*e+i]); U[i]=vec3f(N[n],N[n+1],N[n+2]);}
+  for(var i=0u;i<8u;i++) {U[i]=disp(u32(L[9u*e+i]));}
   for(var s=1u;s<8u;s*=2u) {for(var b=0u;b<8u;b+=2u*s) {for(var j=b;j<b+s;j++) {let a=U[j]; let c=U[j+s]; U[j]=a+c; U[j+s]=c-a;}}}
   for(var i=0u;i<8u;i++) {U[i]*=.125;}
-  let r=vec3f(C[go],C[go+1],C[go+2]); let vol=C[go+3];
-  let B=mat3x3f(C[go+4],C[go+5],C[go+6],C[go+7],C[go+8],C[go+9],C[go+10],C[go+11],C[go+12]);
+  let g0=C[go]; let r=g0.xyz; let vol=g0.w; let B=mat3x3f(C[go+1].xyz,C[go+2].xyz,C[go+3].xyz);
   let Gm=mat3x3f(U[1]*r.x,U[2]*r.y,U[4]*r.z);
   let Fm=mat3x3f(Gm[0]+vec3f(1,0,0),Gm[1]+vec3f(0,1,0),Gm[2]+vec3f(0,0,1));
   let H=Gm*B; let Fw=B+H;
   let l2=vec3f(2.*dot(B[0],H[0])+dot(H[0],H[0]),2.*dot(B[1],H[1])+dot(H[1],H[1]),2.*dot(B[2],H[2])+dot(H[2],H[2]));
   let l=sqrt(1.+l2);
-  var pl=gs(o);
+  let w0=S[o]; let w1=S[o+1]; let w2=S[o+2];
+  var vn=array<vec3f,3>(S[o+3].xyz,S[o+4].xyz,S[o+5].xyz); var vs=array<vec3f,3>(S[o+6].xyz,S[o+7].xyz,S[o+8].xyz);
+  var work=w0.w; var heat=w1.w;
+  var pl=w0.xyz;
   var ee=l2/(l+1.)+pl;
   let g=vec3f(dot(B[1],H[2])+dot(H[1],B[2])+dot(H[1],H[2]),dot(B[2],H[0])+dot(H[2],B[0])+dot(H[2],H[0]),dot(B[0],H[1])+dot(H[0],B[1])+dot(H[0],H[1]));
-  let pe=gs(o+3); let pg=gs(o+6);
-  let Cm=mat3x3f(C[0],C[1],C[2],C[3],C[4],C[5],C[6],C[7],C[8]); let G=k3(9);
-  let tau=k3(30); let relax=k3(33);
+  let pe=w1.xyz; let pg=w2.xyz;
+  let Cm=mat3x3f(C[0].xyz,C[1].xyz,C[2].xyz); let G=C[3].xyz;
+  let tau=C[4].xyz; let relax=C[5].xyz;
   let fr=dt/(2.*tau+dt); let b=dot(relax,1.-fr);
   var off=vec3f(0.);
-  for(var i=0u;i<3u;i++) {off+=(gs(o+9+3*i)*(1.-2.*fr[i])+pe*fr[i])*relax[i];}
+  for(var i=0u;i<3u;i++) {off+=(vn[i]*(1.-2.*fr[i])+pe*fr[i])*relax[i];}
   var st=Cm*(ee*(1.+b)-off);
-  let Y=vec3f(C[12],C[18],C[24]);
+  let Y=vec3f(C[6].x,C[8].x,C[10].x);
   if(any(st<-Y)) {
     var dp=vec3f(0.);
     for(var it=0;it<12;it++) {
       var ch=0.;
       for(var i=0u;i<3u;i++) {
         let M=(1.+b)*Cm[i][i];
-        let d=incr(i,pl[i],M*dp[i]-st[i],M,select(0.,C[36],dt>0.),select(1.,C[37]*dt,dt>0.));
+        let d=incr(i,pl[i],M*dp[i]-st[i],M,C[3].w,C[4].w*dt);
         let de=d-dp[i]; st+=Cm[i]*(1.+b)*de; dp[i]=d; ch=max(ch,abs(de));
       }
       if(ch<1e-9) {break;}
     }
-    pl+=dp; ee+=dp; ss(o,pl); S[o+27]-=dot(st,dp);
+    pl+=dp; ee+=dp; work-=dot(st,dp);
   }
   var tg=G*g;
   for(var i=0u;i<3u;i++) {
-    let a=fr[i]; let vo=o+9u+3u*i; let so=o+18u+3u*i;
-    var vv=gs(vo); var sv=gs(so);
-    let uu=ee+pe-2.*vv; let ww=g+pg-2.*sv;
-    S[o+28]+=.5*relax[i]*a*(1.-a)*(dot(uu,Cm*uu)+dot(G*ww,ww));
-    vv+=uu*a; sv+=ww*a; ss(vo,vv); ss(so,sv);
-    tg+=G*(g-sv)*relax[i];
+    let a=fr[i]; let uu=ee+pe-2.*vn[i]; let ww=g+pg-2.*vs[i];
+    heat+=.5*relax[i]*a*(1.-a)*(dot(uu,Cm*uu)+dot(G*ww,ww));
+    vn[i]+=uu*a; vs[i]+=ww*a;
+    tg+=G*(g-vs[i])*relax[i];
   }
   var en=.5*(dot(ee,Cm*ee)+dot(g,G*g));
-  for(var i=0u;i<3u;i++) {let r=ee-gs(o+9+3*i); let t=g-gs(o+18+3*i); en+=.5*relax[i]*(dot(r,Cm*r)+dot(G*t,t));}
-  ss(o+3,ee); ss(o+6,g);
+  for(var i=0u;i<3u;i++) {let r=ee-vn[i]; let t=g-vs[i]; en+=.5*relax[i]*(dot(r,Cm*r)+dot(G*t,t));}
   let n=st/l;
   var Pw=mat3x3f(Fw[0]*n.x+Fw[1]*tg.z+Fw[2]*tg.y,Fw[1]*n.y+Fw[2]*tg.x+Fw[0]*tg.z,Fw[2]*n.z+Fw[0]*tg.y+Fw[1]*tg.x);
-  let J=determinant(Fw); let def=C[38]-J;
+  let J=determinant(Fw); let def=C[5].w-J;
   // A loose chip ground to less than 45 % of its volume leaves the model:
   // its stiffness grows as 1/length and would outrun the time step.
   if(J<.45 && u32(L[9u*e+8u])>=0x1000000u) {ask(e,2u);}
-  if(def>0.) {let s=C[39]*def; en+=.5*C[39]*def*def; Pw-=s*mat3x3f(cross(Fw[1],Fw[2]),cross(Fw[2],Fw[0]),cross(Fw[0],Fw[1]));}
+  if(def>0.) {let s=C[12].x*def; en+=.5*s*def; Pw-=s*mat3x3f(cross(Fw[1],Fw[2]),cross(Fw[2],Fw[0]),cross(Fw[0],Fw[1]));}
   var Pm=Pw*transpose(B);
-  for(var c=0u;c<3u;c++) {ss(o+29+3*c,Fm[c]); ss(o+38+3*c,Pm[c]);}
-  var sb=0.;
+  for(var c=0u;c<3u;c++) {S[o+9+c]=vec4f(Fm[c],0.); S[o+12+c]=vec4f(Pm[c],0.);}
+  var sb=0.; let cubic=C[go+13].xyz;
   var f:array<vec3f,8>;
   for(var k=0u;k<3u;k++) {
     let i=(k+1u)%3u; let j=(k+2u)%3u; let ik=7u^(1u<<j); let jk=7u^(1u<<i);
     let A=U[ik]*r[i]; let V=U[jk]*r[j];
     let s=vec3f(dot(Fm[i],A),dot(Fm[j],V),dot(Fm[i],V)+dot(Fm[j],A));
-    let q=go+13u+9u*k;
-    let t=mat3x3f(C[q],C[q+1],C[q+2],C[q+3],C[q+4],C[q+5],C[q+6],C[q+7],C[q+8])*s/3.; sb+=.5*dot(s,t);
+    let q=go+4u+3u*k;
+    let t=mat3x3f(C[q].xyz,C[q+1].xyz,C[q+2].xyz)*s/3.; sb+=.5*dot(s,t);
     Pm[i]+=A*t.x+V*t.z; Pm[j]+=V*t.y+A*t.z;
     f[ik]+=(Fm[i]*t.x+Fm[j]*t.z)*r[i]; f[jk]+=(Fm[j]*t.y+Fm[i]*t.z)*r[j];
   }
   for(var i=0u;i<3u;i++) {
-    let strain=dot(Fm[i],U[7])*r[i]; let t=C[go+40u+i]*strain/9.; sb+=.5*strain*t;
+    let strain=dot(Fm[i],U[7])*r[i]; let t=cubic[i]*strain/9.; sb+=.5*strain*t;
     Pm[i]+=U[7]*t*r[i]; f[7]+=Fm[i]*t*r[i]; f[1u<<i]=Pm[i]*r[i];
   }
   for(var s=1u;s<8u;s*=2u) {for(var b2=0u;b2<8u;b2+=2u*s) {for(var j=b2;j<b2+s;j++) {let a=f[j]; let c=f[j+s]; f[j]=a-c; f[j+s]=a+c;}}}
-  S[o+47]=en*vol; S[o+48]=sb*vol;
+  S[o]=vec4f(pl,work); S[o+1]=vec4f(ee,heat); S[o+2]=vec4f(g,en*vol); S[o+3]=vec4f(vn[0],sb*vol);
+  S[o+4]=vec4f(vn[1],0.); S[o+5]=vec4f(vn[2],0.); S[o+6]=vec4f(vs[0],0.); S[o+7]=vec4f(vs[1],0.); S[o+8]=vec4f(vs[2],0.);
   let sc=-vol*.125;
-  for(var i=0u;i<8u;i++) {let q=24u*e+3u*i; let w=f[i]*sc; F[q]=w.x; F[q+1]=w.y; F[q+2]=w.z;}
+  for(var i=0u;i<8u;i++) {F[8u*e+i]=vec4f(f[i]*sc,0.);}
 }
 
 const GA=.57735026919;
 fn window(w:f32)->vec2f {let q=clamp(abs(w)-.5,0.,1.); return vec2f(1.-q*q*(3.-2.*q),-6.*q*(1.-q)*select(-1.,1.,w>=0.));}
 fn crack(c:u32) {
-  let ki=p.oKi+9u*c; let kf=p.oKf+12u*c; let kd=p.oKd+10u*c; let fo=24u*(p.nc+c);
+  let ki=p.oKi+9u*c; let kf=p.oKf+3u*c; let kd=p.oKd+3u*c; let fo=8u*(p.nc+c);
   var out:array<vec3f,8>; var id:array<u32,8>;
-  if(L[ki]<0) {for(var q=0u;q<24u;q++) {F[fo+q]=0.;} return;}
+  if(L[ki]<0) {for(var q=0u;q<8u;q++) {F[fo+q]=vec4f(0.);} return;}
   var dx:array<vec3f,4>; var dv:array<vec3f,4>; var u=vec3f(0.); var v=vec3f(0.); var im:array<f32,4>;
   for(var i=0u;i<8u;i++) {id[i]=u32(L[ki+i]);}
   for(var i=0u;i<4u;i++) {
     let l=id[i]; let r=id[i+4u]; let ul=disp(l); let ur=disp(r);
-    dx[i]=ur-ul; dv[i]=velo(r)-velo(l); im[i]=select(D[8*l+3]+D[8*r+3],0.,l==r);
+    dx[i]=ur-ul; dv[i]=velo(r)-velo(l); im[i]=select(invm(l)+invm(r),0.,l==r);
     let mid=(ref3(l)+.5*(ul+ur))*.5;
     u+=mid*select(-1.,1.,(i&1u)!=0u); v+=mid*select(-1.,1.,(i&2u)!=0u);
   }
   let uv=cross(u,v); let n=unit(uv); let t=unit(u); let s=cross(n,t);
-  let fa=C[kf+6]; let area=fa*.25; let ratio=length(uv)/fa;
+  let c0=C[kf]; let c1=C[kf+1]; let c2=C[kf+2]; var damage=S[kd]; var lost=S[kd+1];
+  let fa=c1.z; let area=fa*.25; let ratio=length(uv)/fa;
   let bl=clamp((ratio-.55)/.3,0.,1.); let proj=bl*bl*(3.-2.*bl); let deriv=6.*bl*(1.-bl)/.3;
-  let gapF=vec3f(C[kf],C[kf+1],C[kf+2]); let kk=vec3f(C[kf+3],C[kf+4],C[kf+5]);
-  let stiff=min(300e9,C[kf+7]/C[kf+8]); let hi=C[kf+9]; let hj=C[kf+10]; let pf=.2;
+  let gapF=c0.xyz; let kk=vec3f(c0.w,c1.xy);
+  let stiff=min(300e9,c1.w/c2.x); let hi=c2.y; let hj=c2.z; let pf=.2;
   var ag=0.; var dn=vec3f(0.); var dt_=vec3f(0.); var stored=0.; var fric=0.;
   for(var q=0u;q<4u;q++) {
     var w:array<f32,4>; var diff=vec3f(0.); var rv=vec3f(0.); var inv=0.;
@@ -156,12 +157,12 @@ fn crack(c:u32) {
       diff+=dx[i]*w[i]; rv+=dv[i]*w[i]; inv+=w[i]*w[i]*im[i];
     }
     let gap=vec3f(dot(n,diff),dot(t,diff),dot(s,diff));
-    var tr=vec3f(0.); var dmg=S[kd+q];
+    var tr=vec3f(0.); var dmg=damage[q];
     if(dmg<1.) {
       let g=vec3f(max(0.,gap.x),gap.yz); let r=length(g/gapF); let el=kk*g; let wk=.5*dot(g,el);
       if(r>pf) {
         let d=min(1.,(r-pf)/(r*(1.-pf)));
-        if(d>dmg) {let old=pf/(1.-dmg*(1.-pf)); S[kd+4u+q]+=wk*pf*(min(1.,r)-old)/((1.-pf)*r*r); dmg=d; S[kd+q]=d;}
+        if(d>dmg) {let old=pf/(1.-dmg*(1.-pf)); lost[q]+=wk*pf*(min(1.,r)-old)/((1.-pf)*r*r); dmg=d; damage[q]=d;}
       }
       stored+=area*wk*(1.-dmg); tr=el*(1.-dmg);
     }
@@ -189,40 +190,40 @@ fn crack(c:u32) {
   // A front that reached a free surface (log.js, ligament).
   let lig=u32(L[ki+8]);
   for(var d=0u;d<2u;d++) {for(var g=0u;g<2u;g++) {if((lig&(1u<<(2u*d+g)))!=0u) {
-    var all=true; for(var i=0u;i<4u;i++) {if(((i>>d)&1u)!=g && S[kd+i]<1.) {all=false;}}
-    if(all) {for(var i=0u;i<4u;i++) {S[kd+i]=1.;}}
+    var all=true; for(var i=0u;i<4u;i++) {if(((i>>d)&1u)!=g && damage[i]<1.) {all=false;}}
+    if(all) {damage=vec4f(1.);}
   }}}
   let nuv=max(1e-14,length(uv)); let gn=(dn-n*dot(dn,n))/nuv+n*ag; let nu=max(1e-14,length(u));
   let gu=cross(v,gn)+(dt_-t*dot(dt_,t))/nu; let gv=cross(gn,u);
   for(var i=0u;i<4u;i++) {let z=gu*select(.25,-.25,(i&1u)!=0u)+gv*select(.25,-.25,(i&2u)!=0u); out[i]+=z; out[i+4u]+=z;}
-  for(var i=0u;i<8u;i++) {F[fo+3*i]=out[i].x; F[fo+3*i+1]=out[i].y; F[fo+3*i+2]=out[i].z;}
-  S[kd+8]=stored; S[kd+9]+=fric;
+  for(var i=0u;i<8u;i++) {F[fo+i]=vec4f(out[i],0.);}
+  S[kd]=damage; S[kd+1]=lost; S[kd+2]=vec4f(stored,S[kd+2].y+fric,0.,0.);
 }
 fn frame(a:u32,b:u32,k:u32)->mat3x3f {
   let i=(k+1u)%3u; let j=(k+2u)%3u; let t=unit(cellF(a,i)+cellF(b,i));
   let n=unit(cross(t,cellF(a,j)+cellF(b,j))); return mat3x3f(n,t,cross(n,t));
 }
 fn stress(c:u32) {
-  let i=p.oFi+4u*c; let o=p.oFf+4u*c; let a=u32(L[i]); let b=u32(L[i+1]); let k=u32(L[i+2]);
+  let i=p.oFi+4u*c; let lim=C[p.oFf+c]; let a=u32(L[i]); let b=u32(L[i+1]); let k=u32(L[i+2]);
   let P=(cellP(a,k)+cellP(b,k))*.5;
-  if(dot(P,P)*4.<C[o+3]) {return;}
-  var t=P*frame(a,b,k); t.x=max(0.,t.x); let r=t/vec3f(C[o],C[o+1],C[o+2]);
+  if(dot(P,P)*4.<lim.w) {return;}
+  var t=P*frame(a,b,k); t.x=max(0.,t.x); let r=t/lim.xyz;
   if(dot(r,r)>=1.) {ask(u32(L[i+3]),0u);}
 }
 fn front(c:u32) {
-  let i=p.oRi+26u*c; let o=p.oRf+6u*c; let fr=frame(u32(L[i]),u32(L[i+1]),u32(L[i+2]));
+  let i=p.oRi+26u*c; let c0=C[p.oRf+2u*c]; let c1=C[p.oRf+2u*c+1u]; let fr=frame(u32(L[i]),u32(L[i+1]),u32(L[i+2]));
   var G=vec3f(0.); var n=0.;
   for(var b=0u;b<2u;b++) {
     let q=i+4u+11u*b; if(L[q]<0) {continue;}
     var Z=vec3f(0.);
-    for(var j=0u;j<8u;j++) {let s=L[q+2u+j]; if(s!=0) {let f=u32(abs(s))-1u; Z+=select(-.5,.5,s>0)*vec3f(F[f],F[f+1],F[f+2]);}}
-    let op=(disp(u32(L[q+1]))-disp(u32(L[q])))*fr*C[o+3]; let z=Z*fr; let w=C[o+4+b];
+    for(var j=0u;j<8u;j++) {let s=L[q+2u+j]; if(s!=0) {let f=u32(abs(s))-1u; Z+=select(-.5,.5,s>0)*F[f].xyz;}}
+    let op=(disp(u32(L[q+1]))-disp(u32(L[q])))*fr*c0.w; let z=Z*fr; let w=c1[b];
     if(z.x>0. && op.x>0.) {G.x+=z.x*op.x*w;}
     G.y+=max(0.,z.y*op.y)*w; G.z+=max(0.,z.z*op.z)*w; n+=1.;
   }
   if(n==0.) {return;}
   G/=n;
-  if(sqrt(G.x/C[o])+G.y/C[o+1]+G.z/C[o+2]>=1.) {ask(u32(L[i+3]),0u);}
+  if(sqrt(G.x/c0.x)+G.y/c0.y+G.z/c0.z>=1.) {ask(u32(L[i+3]),0u);}
 }
 @compute @workgroup_size(64) fn face(@builtin(global_invocation_id) id:vec3u) {
   var i=id.x;
@@ -254,18 +255,18 @@ fn head(q0:vec3f,hint:f32,lip:f32,n:ptr<function,vec3f>)->f32 {
 fn local(x:vec3f)->vec3f {let r=x-p.nose.xyz; return vec3f(dot(r,p.u.xyz)-T.s[0],dot(r,p.a.xyz),dot(r,p.b.xyz)-T.s[1]);}
 @compute @workgroup_size(64) fn node(@builtin(global_invocation_id) id:vec3u) {
   let n=id.x; if(n>=p.nv || T.s[15]!=0.) {return;}
-  let im=D[8*n+3]; let o=12u*n;
+  let ref_=D[2*n]; let im=ref_.w; let o=3u*n;
   if(im==0.) {return;}
   var f=vec3f(0.);
-  for(var i=0u;i<20u;i++) {let q=L[p.oAdj+20u*n+i]; if(q<0) {break;} let j=u32(q); f+=vec3f(F[j],F[j+1],F[j+2]);}
-  let v0=velo(n); var v=v0*p.keep+f*im*p.dt; v.z-=9.81*p.dt;
+  for(var i=0u;i<20u;i++) {let q=L[p.oAdj+20u*n+i]; if(q<0) {break;} let j=u32(q); f+=F[j].xyz;}
+  let a0=N[o]; var acc=N[o+2]; let v0=velo(n); var v=v0*p.keep+f*im*p.dt; v.z-=9.81*p.dt;
   var ju=0.; var jb=0.; var R=0.;
   if(p.hasTool!=0u) {
-    let x=ref3(n)+disp(n); let q=local(x);
+    let q=local(ref_.xyz+a0.xyz);
     if(q.z>0. && q.z<=p.half.z && abs(q.y)<=p.half.y+p.half.w && abs(q.x)<=p.half.x+p.half.w) {
-      var l:vec3f; let depth=-head(q,D[8*n+6],D[8*n+5],&l);
+      var l:vec3f; let d1=D[2*n+1]; let depth=-head(q,d1.z,d1.y,&l);
       if(depth>0.) {
-        let k=p.stiff*D[8*n+4]; R=k*depth; let mi=im+(l.x*l.x+l.z*l.z)/p.mass;
+        let k=p.stiff*d1.x; R=k*depth; let mi=im+(l.x*l.x+l.z*l.z)/p.mass;
         let nn=p.u.xyz*l.x+p.a.xyz*l.y+p.b.xyz*l.z; let bv=p.u.xyz*T.s[2]+p.b.xyz*T.s[3];
         var J=nn*R*p.dt; v+=J*im;
         let vr=dot(v-bv,nn); let c=2.*p.damp*sqrt(k/mi);
@@ -278,13 +279,12 @@ fn local(x:vec3f)->vec3f {let r=x-p.nose.xyz; return vec3f(dot(r,p.u.xyz)-T.s[0]
         }
         // Work of an impulse in leapfrog: over the mean of the velocities
         // before and after the whole step.
-        let mean=.5*(v0+v)-bv; N[o+9]-=dot(jf,mean); N[o+10]-=jn*dot(nn,mean);
+        let mean=.5*(v0+v)-bv; acc.y-=dot(jf,mean); acc.z-=jn*dot(nn,mean);
         ju=-dot(J,p.u.xyz); jb=-dot(J,p.b.xyz);
       }
     }
   }
-  N[o+3]=v.x; N[o+4]=v.y; N[o+5]=v.z; N[o+6]=ju; N[o+7]=jb; N[o+8]=R;
-  N[o]+=v.x*p.dt; N[o+1]+=v.y*p.dt; N[o+2]+=v.z*p.dt;
+  N[o]=vec4f(a0.xyz+v*p.dt,ju); N[o+1]=vec4f(v,jb); N[o+2]=vec4f(R,acc.y,acc.z,0.);
 }
 var<workgroup> part:array<vec3f,64>;
 var<workgroup> grip:array<vec4f,64>;   // edge faces: engaged, 1/M, w/M, length
@@ -292,7 +292,7 @@ var<workgroup> grip:array<vec4f,64>;   // edge faces: engaged, 1/M, w/M, length
   let on=T.s[15]==0.; let wd=2.*p.half.w/sqrt(1.+p.taper*p.taper);
   var a=vec3f(0.); var g=vec4f(0.);
   if(on) {
-    for(var k=i;k<p.nt;k+=64u) {let m=u32(L[p.oLi+k]); let o=12u*m; a+=vec3f(N[o+6],N[o+7],N[o+8]*D[8*m+7]);}
+    for(var k=i;k<p.nt;k+=64u) {let m=u32(L[p.oLi+k]); a+=vec3f(N[3*m].w,N[3*m+1].w,N[3*m+2].x*D[2*m+1].w);}
     if(p.hasTool!=0u) {
       // Faces of the blade plane reached by the edge.
       for(var k=i;k<p.nu;k+=64u) {
@@ -303,10 +303,10 @@ var<workgroup> grip:array<vec4f,64>;   // edge faces: engaged, 1/M, w/M, length
       if(i<p.ne) {
         let q=p.oLi+p.nt+p.nu*5u+5u*i; var bottom=1e9; var open=0.; var M=0.; var w=0.;
         for(var c=0u;c<2u;c++) {
-          let na=u32(L[q+2u*c]); let nb=u32(L[q+2u*c+1u]); let ma=1./max(D[8*na+3],1e-9);
+          let na=u32(L[q+2u*c]); let nb=u32(L[q+2u*c+1u]); let ma=1./max(invm(na),1e-9);
           bottom=min(bottom,local(ref3(na)+disp(na)).z); open=max(open,dot(disp(nb)-disp(na),p.u.xyz));
           M+=ma; w+=dot(velo(na),p.b.xyz)*ma;
-          if(nb!=na) {let mb=1./max(D[8*nb+3],1e-9); M+=mb; w+=dot(velo(nb),p.b.xyz)*mb;}
+          if(nb!=na) {let mb=1./max(invm(nb),1e-9); M+=mb; w+=dot(velo(nb),p.b.xyz)*mb;}
         }
         g=vec4f(select(0.,1.,bottom<=0. && open<=wd),1./M,w/M,bitcast<f32>(L[q+4u]));
       }
@@ -328,7 +328,7 @@ var<workgroup> grip:array<vec4f,64>;   // edge faces: engaged, 1/M, w/M, length
       let q=p.oLi+p.nt+p.nu*5u+5u*k;
       for(var c=0u;c<4u;c++) {
         let nn=u32(L[q+c]); if(c%2u==1u && L[q+c]==L[q+c-1u]) {continue;}
-        for(var d=0u;d<3u;d++) {N[12*nn+3+d]-=J*e.y*p.b[d];}
+        N[3*nn+1]=vec4f(velo(nn)-J*e.y*p.b.xyz,N[3*nn+1].w);
       }
       T.s[8]+=J*(-r)-.5*J*J/me;
     }

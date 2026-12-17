@@ -1,6 +1,7 @@
 // Felling blows on a standing trunk, computed off the page's thread.
 // Messages in:
 //   {type:"build", radius, level, tree}
+//   {type:"prepare", axe, z, side}  compute this blow ahead, on a copy
 //   {type:"chop", axe, z, side}     one blow (the trunk keeps its state)
 //   {type:"pull", force}            try to pull the planted axe out
 //   {type:"stop"}
@@ -15,38 +16,97 @@ import {Trunk} from "./fell.js";
 import {openGpu,GpuTrunk} from "./gpu.js";
 
 let gpu, card=null, flown=[];
-let trunk=null, token=0, surfaceKey="", fell=null;
+// The blow being computed. Prepared ahead (live false), its messages wait
+// in "log" until the same blow is asked for; any other request drops it and
+// goes back to "base", the trunk before the blow.
+let job=null, work=Promise.resolve();
+function post(m,transfer=[]) {
+  if(job && !job.live) job.log.push([m,transfer]); else self.postMessage(m,transfer);
+}
+// Tasks run one after the other: a cancelled one leaves the card first.
+function queue(task) {
+  const mine=token;
+  work=work.then(async()=>{
+    if(mine!==token) return;
+    try {await task(mine);}
+    catch(err) {
+      if(mine!==token) return;
+      if(!card) throw err;
+      // Device lost or out of memory: the next tree uses the processor.
+      console.warn(err); card=null; gpu=null; job=null; token++;
+      self.postMessage({type:"lost"});
+    }
+  });
+  work.catch(err=>{work=Promise.resolve(); setTimeout(()=>{throw err;});});
+}
+function drop() {token++; if(job && !job.live) trunk=job.base; job=null;}
+// Copy of a trunk. What a blow never changes is shared.
+const SHARED=new Set(["options","law","K","grid","geo","flat","center","X0"]);
+function copy(root) {
+  const seen=new Map();
+  const go=o=>{
+    if(o===null || typeof o!=="object") return o;
+    let c=seen.get(o); if(c) return c;
+    if(ArrayBuffer.isView(o)) {c=o.slice(); seen.set(o,c); return c;}
+    if(Array.isArray(o)) {c=new Array(o.length); seen.set(o,c); for(let i=0;i<o.length;i++) c[i]=go(o[i]); return c;}
+    if(o instanceof Map) {c=new Map(); seen.set(o,c); for(const [k,v] of o) c.set(go(k),go(v)); return c;}
+    if(o instanceof Set) {c=new Set(); seen.set(o,c); for(const v of o) c.add(go(v)); return c;}
+    c=Object.create(Object.getPrototypeOf(o)); seen.set(o,c);
+    for(const k of Object.keys(o)) c[k]=SHARED.has(k)?o[k]:go(o[k]);
+    return c;
+  };
+  return go(root);
+}
+let trunk=null, token=0, surfaceKey="";
 const FRAME=2.5e-5;          // simulated seconds between frames
 const LIMIT=.012;            // longest blow
 
 self.onmessage=e=>{
   const m=e.data;
-  const fail=mine=>err=>{
-    if(mine!==token) return;
-    if(!card) throw err;
-    // Device lost or out of memory: the next tree uses the processor.
-    console.warn(err); card=null; gpu=null; token++;
-    self.postMessage({type:"lost"});
-  };
-  if(m.type==="build") build(m);
-  else if(m.type==="chop") chop(m).catch(fail(token));
-  else if(m.type==="pull") pull(m)?.catch(fail(token));
-  else if(m.type==="stop") token++;
+  const key=JSON.stringify([m.axe,m.z,m.side]);
+  if(m.type==="build") {drop(); queue(mine=>build(m,mine));}
+  else if(m.type==="prepare") {
+    // On the processor a blow takes minutes: none is started unasked.
+    if(card && trunk && !trunk.tool && !job?.live && job?.key!==key || job && !job.live && job.key!==key) start(m,key,false);
+  }
+  else if(m.type==="chop") {
+    if(job && !job.live && job.key===key) {
+      job.live=true; job.base=null;
+      for(const [msg,transfer] of job.log) self.postMessage(msg,transfer);
+      job.log=[];
+      if(job.over) job=null;
+    } else start(m,key,true);
+  }
+  else if(m.type==="pull") queue(mine=>pull(m,mine));
+  else if(m.type==="stop") drop();
 };
 
-async function build(m) {
-  const mine=++token;
+function start(m,key,live) {
+  drop();
+  const own=job={key,live,log:[],base:trunk,over:false};
+  queue(async mine=>{
+    if(!own.live) trunk=copy(own.base);
+    surfaceKey="";
+    await chop(m,mine);
+    if(mine!==token) return;
+    own.over=true;
+    if(own.live) job=null;
+  });
+}
+
+async function build(m,mine) {
   if(gpu===undefined) {
     try {gpu=await openGpu();} catch(err) {console.warn(err); gpu=null;}
     if(mine!==token) return;
   }
-  trunk=new Trunk({radius:m.radius,level:m.level,tree:m.tree});
+  // Single precision and leapfrog allow a step closer to the stability limit
+  // with the same depths (docs/validation.md).
+  trunk=new Trunk({radius:m.radius,level:m.level,tree:m.tree,options:gpu?{courant:.8}:{}});
   trunk.evaluate(0); trunk.updateKinetic(); trunk.referenceEnergy=trunk.total();
-  // A blow still in flight owns the previous card: it frees it on leaving.
-  if(card && !card.busy) card.destroy();
+  card?.destroy();
   card=gpu?new GpuTrunk(gpu,trunk):null;
   self.postMessage({type:"engine",gpu:!!card});
-  surfaceKey=""; fell=null;
+  surfaceKey="";
   postMesh();
   self.postMessage({type:"ready",cells:trunk.cellCount,nodes:trunk.nodes,planes:trunk.planes(),
     zone:trunk.zone,height:trunk.options.length,section:trunk.section(m.fall??-1)});
@@ -86,7 +146,7 @@ function postMesh() {
   const s=surface();
   const X=Float32Array.from(trunk.X.subarray(0,3*trunk.nodes));
   const lateral=Uint8Array.from(trunk.lateral.subarray(0,trunk.nodes));
-  self.postMessage({type:"mesh",X,lateral,...s,radius:trunk.options.radius,length:trunk.options.length},
+  post({type:"mesh",X,lateral,...s,radius:trunk.options.radius,length:trunk.options.length},
     [X.buffer,lateral.buffer,s.quads.buffer,s.kind.buffer]);
   return true;
 }
@@ -105,11 +165,10 @@ function readings() {
 function postFrame() {
   postMesh();
   const x=Float32Array.from(trunk.x.subarray(0,3*trunk.nodes));
-  self.postMessage({type:"frame",x,...readings()},[x.buffer]);
+  post({type:"frame",x,...readings()},[x.buffer]);
 }
 
-async function chop(m) {
-  const mine=++token;
+async function chop(m,mine) {
   if(trunk.tool) trunk.removeTool();
   trunk.chop(m.axe,m.z,m.side);
   flown=[];
@@ -142,15 +201,16 @@ async function chop(m) {
   postFrame();
   const need=trunk.pullForce();
   if(state==="limit") state=need>0?"stuck":"released";
-  self.postMessage({type:"done",state,peak,deepest,need,...readings()});
+  post({type:"done",state,peak,deepest,need,...readings()});
   if(state==="released") {trunk.removeTool(); await after(mine,0);}
 }
 
 async function chopOnCard(mine) {
+  if(!card.roomy(trunk)) {card.destroy(); card=new GpuTrunk(gpu,trunk);}
   const c=card, t=trunk.tool, own=trunk;
+  c.trunk=trunk;
   let deepest=0, peak=0, full=readings();
   postFrame();
-  c.busy=true;
   // The energies come back with the full state, at each change of the mesh;
   // the position and the head at every reading.
   const now=()=>({...full,time:own.time-t.start,nose:t.nose.slice(),side:t.side,vz:t.vz,
@@ -162,43 +222,41 @@ async function chopOnCard(mine) {
       deepest=Math.max(deepest,own.depth()); peak=Math.max(peak,own.stats.toolForce);
       postMesh();
       const x=Float32Array.from(own.x.subarray(0,3*own.nodes));
-      self.postMessage({type:"frame",x,...now()},[x.buffer]);
+      post({type:"frame",x,...now()},[x.buffer]);
     },
     chips:list=>{
       if(mine!==token) return;
       const shapes=list.map(chipShape); flown.push(...shapes);
-      self.postMessage({type:"chips",chips:shapes});
-    }}).finally(()=>{c.busy=false; if(mine!==token) c.destroy();});
+      post({type:"chips",chips:shapes});
+    }});
   if(mine!==token) return;
   let need=0;
   // Contact list for the pull, as the processor computes it.
   if(state!=="released") {trunk.evaluate(0); trunk.updateKinetic(); need=trunk.pullForce();}
   const end=state==="limit"?(need>0?"stuck":"released"):state;
-  self.postMessage({type:"done",state:end,peak:Math.max(peak,t.peak),deepest,need,...now()});
+  post({type:"done",state:end,peak:Math.max(peak,t.peak),deepest,need,...now()});
   if(end==="released") {trunk.removeTool(); await after(mine,0);}
 }
 
-function pull(m) {
-  if(!trunk.tool) return;
+function pull(m,mine) {
+  if(!trunk?.tool) return;
   const need=trunk.pullForce();
-  if(m.force<need) {self.postMessage({type:"held",need}); return;}
+  if(m.force<need) {post({type:"held",need}); return;}
   trunk.extract();
-  return after(token,need);
+  return after(mine,need);
 }
 
 // Axe out: loose pieces fall, the wood comes to rest, the section is
 // checked against the tree's weight and lean.
 async function after(mine,force) {
   const chips=trunk.chips().map(c=>chipShape(c));
-  if(card) {
-    const c=card; c.busy=true;
-    await c.relax().finally(()=>{c.busy=false; if(mine!==token) c.destroy();});
-  } else trunk.relax(800,1e-3);
+  if(card) await card.relax();
+  else trunk.relax(800,1e-3);
   if(mine!==token) return;
   postMesh();
   const x=Float32Array.from(trunk.x.subarray(0,3*trunk.nodes));
   const section=trunk.section(fallSide());
-  self.postMessage({type:"after",force,chips,fallen:[...flown,...chips].map(c=>c.mass),x,section,lost:trunk.lost,blows:trunk.blows,notch:trunk.notch(),...readings()},[x.buffer]);
+  post({type:"after",force,chips,fallen:[...flown,...chips].map(c=>c.mass),x,section,lost:trunk.lost,blows:trunk.blows,notch:trunk.notch(),...readings()},[x.buffer]);
 }
 // The tree falls toward the deeper notch.
 function fallSide() {

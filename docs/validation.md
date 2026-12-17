@@ -171,7 +171,9 @@ Tronc de 20 cm, niveau Rapide, profondeur de chaque coup dans la même entaille 
 
 Le premier coup concorde à 4 % près. Les coups suivants entrent 11 à 13 % plus profond ; la cause n’est pas établie, le contact manquant entre éclats et bois est le premier suspect. C’est l’ordre de grandeur de l’effet du maillage (9 % entre Rapide et Fin à 14 m/s). Diviser le pas de temps par deux ne change pas les profondeurs de plus de 1 %. Le bilan d’énergie est resté sous 0,6 J dans ces essais, et sous 1,6 J dans la page. La hache reste parfois plantée, par exemple dans une seconde entaille 3 cm plus haut. L’issue, plantée ou rejetée, est sensible aux détails numériques : avec un plafond de frottement plus bas entre lèvres, le premier coup à 8 m/s restait planté.
 
-Sur une GTX 1060, un coup prend 3 à 8 s, contre 80 à 130 s sur processeur. La simulation reste un ralenti : elle couvre 4 à 10 ms de temps réel.
+La page utilise un pas de temps de 0,8 fois la limite de stabilité estimée, contre 0,6 pour le tableau. Sur un tronc de 18 cm, les profondeurs sont les mêmes : 9,0 mm à 8 m/s, puis 20,5 et 30,4 mm à 11 m/s (30,2 à 0,6), avec un bilan sous 0,5 J.
+
+Une étape prend environ 0,55 ms pour 7 488 cellules, et un coup en demande 2 300 à 3 700 : il faut 2 à 6 s de calcul pour 4 à 10 ms simulées. Le coup est donc préparé dès la visée, sur une copie du tronc, et montré à vitesse réelle au clic. Un coup préparé après trois préparations annulées donne les mêmes entaille, masse perdue et nombre de nœuds qu’un coup direct ; les positions ne diffèrent pas plus qu’entre deux coups directs (quelques millionièmes). Le geste de la hache avant l’impact et son recul après sont des animations, à la vitesse d’impact réglée et à la vitesse de sortie calculée. Les éclats partent à leur vitesse calculée, freinés par l’air (coefficient de traînée 1).
 
 ### Loi réduite de la démo Arbres
 
@@ -181,7 +183,7 @@ Avec cette loi, à 11 m/s, il faut environ 300 coups pour un bouleau de 24 cm, 3
 
 ### Limites
 
-- Un coup coûte 3 à 8 s sur une GTX 1060, et 1 à 3 min sur un processeur. Un abattage complet, de plusieurs centaines de coups, reste long.
+- Un coup coûte 2 à 6 s de calcul sur une GTX 1060, et 1 à 3 min sur un processeur. Un abattage complet, de plusieurs centaines de coups, reste long.
 - La coupe suit des plans de faces horizontaux, et la tête ne tourne pas.
 - Le tronc est homogène, sans nœuds, aubier, écorce mécanique ni contreforts racinaires.
 - La charnière est un critère de section plastique, pas un calcul de la chute : pas de rupture progressive de la charnière, de glissement sur la souche ou de fente du tronc (« chaise de barbier »).
