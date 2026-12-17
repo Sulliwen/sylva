@@ -175,6 +175,43 @@ La page utilise un pas de temps de 0,8 fois la limite de stabilité estimée, co
 
 Une étape prend environ 0,55 ms pour 7 488 cellules, et un coup en demande 2 300 à 3 700 : il faut 2 à 6 s de calcul pour 4 à 10 ms simulées. Le coup est donc préparé dès la visée, sur une copie du tronc, et montré à vitesse réelle au clic. Un coup préparé après trois préparations annulées donne les mêmes entaille, masse perdue et nombre de nœuds qu’un coup direct ; les positions ne diffèrent pas plus qu’entre deux coups directs (quelques millionièmes). Le geste de la hache avant l’impact et son recul après sont des animations, à la vitesse d’impact réglée et à la vitesse de sortie calculée. Les éclats partent à leur vitesse calculée, freinés par l’air (coefficient de traînée 1).
 
+### Niveau Temps réel
+
+Les profondeurs dépendent du maillage plus que ne le laissait penser le seul essai à 14 m/s cité plus haut : sur un tronc de 18 cm, le niveau Rapide coupe 20 à 27 % moins profond que le niveau Fin. La cause est identifiée. Les joues poussent devant elles une bande de bois écrasée en travers du fil, à environ 49 % de déformation plastique, et cette bande fait toujours **une cellule** d’épaisseur le long du fil. Son travail, environ 60 % de l’énergie du coup, croît donc avec la taille de la cellule.
+
+Le niveau Temps réel (13 × 17,5 × 22,5 mm) corrige cet effet par la méthode de la bande de fissuration (Bažant et Oh, 1983) : les résistances à l’écrasement transverse sont multipliées par 7 / 17,5 = 0,40, rapport de la cellule du niveau Fin à la sienne. Ce facteur n’est pas ajusté. Les cellules coupées par l’écorce sont pondérées par la part de bois qu’elles contiennent, sinon la largeur de lame engagée au début du coup dépend du diamètre. Les niveaux Rapide et Fin ne sont pas corrigés.
+
+Profondeurs en mm, carte graphique, hache par défaut, lame au milieu du tronc :
+
+| Tronc, coup | Fin | Rapide | Temps réel |
+| --- | ---: | ---: | ---: |
+| 18 cm, 8 m/s | 12,3 | 9,0 (−27 %) | 9,2 (−25 %) |
+| 18 cm, 14 m/s | 27,9 | 21,0 (−25 %) | 21,3 (−24 %) |
+| 18 cm, 11 m/s, coup 1 à 25 cm | 18,9 | 14,4 (−24 %) | 15,3 (−19 %) |
+| coup 2, même entaille | 32,6 | 24,1 (−26 %) | 32,8 (+1 %) |
+| coup 3, à 28,5 cm | 19,4 | 14,9 (−23 %) | 18,4 (−5 %) |
+| coup 4, à 25 cm | 45,5 | 36,5 (−20 %) | 46,7 (+3 %) |
+| 24 cm, 11 m/s | 19,0 | 14,1 (−26 %) | 14,9 (−22 %) |
+
+Le niveau Fin sert de référence faute de mieux : il n’est pas convergé non plus, et l’épaisseur réelle de la bande écrasée n’est pas mesurée. Après ces quatre coups, le bois perdu est de 73 g au niveau Fin, 45 g au niveau Rapide et 152 g en temps réel, où les éclats font la taille d’une cellule.
+
+Sur processeur, en double précision, la même série donne 15,0 ; 27,7 ; 18,6 ; 39,3 mm. Les coups répétés dans la même entaille entrent 18 à 19 % plus profond sur la carte, écart déjà noté ci-dessus et toujours inexpliqué.
+
+Temps de calcul sur GTX 1060 : 0,4 à 0,9 s par coup pour un tronc de 18 cm, jusqu’à 1,6 s dans la page pendant l’affichage. Entre le clic et le contact : 0,57 à 0,70 s sur plus de 80 coups joués dans la page, y compris en cliquant 60 ms après avoir déplacé la visée. Abattage complet, coups répartis sur trois largeurs et deux hauteurs : 11 coups pour 14 cm et 22 pour 18 cm dans un essai, 24 coups pour 14 cm dans la page avec d’autres visées. Ce compte n’a été comparé ni à une mesure, ni au niveau Fin, ni à la loi réduite ci-dessous, qui donne des centaines de coups pour des troncs de 24 à 32 cm.
+
+### Corrections du contact (tous les niveaux)
+
+En variant hauteurs et largeurs, 5 à 7 coups sur 50 créaient de l’énergie, jusqu’à 310 J pour un coup de 97 J. Les causes trouvées :
+
+- les lèvres d’une entaille gardaient leur côté quand le coup suivant visait une autre hauteur : du bois situé à côté de la lame était poussé à travers la tête. Le côté est maintenant recalculé pour le plan frappé ;
+- un éclat passé de l’autre côté entrait par le flanc de la tête avec une profondeur non nulle ;
+- l’énergie de contact d’une cellule broyée n’était pas comptée (perte de 2 à 4 J) ;
+- une face touchée par le seul coin du tranchant était comptée comme coupée, ce qui élargissait la lame.
+
+Après correction, 270 coups variés restent sous 4 J d’écart, dont 264 sous 1,5 J. Un saut de 125 J, vu une fois avant la dernière correction, ne s’est pas reproduit ; sa cause n’est pas établie. Un coup préparé dont l’écart dépasse 8 J est recalculé avant d’être montré. `split-check.mjs` vérifie les deux premiers points et le bilan.
+
+Le trajet à vide de la hache dans une entaille ouverte est sauté : le calcul commence au premier contact.
+
 ### Loi réduite de la démo Arbres
 
 Un coup complet coûte trop cher pour un jeu. `demos/arbres/chop.js` reprend donc les calculs complets à 8 et 11 m/s sous forme d’une loi d’énergie. Le travail pour passer de la profondeur D₀ à D₁ vaut A (D₁ − D₀) + B (D₁² − D₀²) / 2, avec A = 3,77 kN (arête et coupe) et B = 173 kN/m (joues). La part restituée vaut 0,25. La loi reproduit les cinq coups de calibration à 12 % près au plus (ajustement fait avant la dernière correction du contact, qui a changé les profondeurs de moins de 3 %). Elle reproduit aussi à 6 % près les trois coups à 14 m/s, qui n’ont pas servi à l’ajustement. `node demos/arbres/check.mjs` le vérifie. Le terme de joue est réparti entre les deux lèvres. Une lèvre dont le bois a sauté ne compte plus que sous le fond de l’éclat : une entaille ouverte avance plus vite. Le bois compris entre deux entailles distantes de moins de 7 cm saute en éclat. La chute utilise la même charnière plastique, sur une grille de 4 mm. Les autres essences sont extrapolées par leur masse volumique, sans calcul complet.

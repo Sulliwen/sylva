@@ -125,7 +125,7 @@ export class GpuTrunk {
       if(T.edge.length>64) throw new Error("Edge faces exceed the workgroup");
       for(const i of T.edge) {const f=T.faces[i];
         t.far.forEach((p,j)=>{L[o+2*j]=T.cn[8*f.a+corner(k,1,p)]; L[o+2*j+1]=T.cn[8*f.b+corner(k,0,p)];});
-        real[0]=Math.min(T.geo[f.a].h[t.edgeAxis],2*t.half[1]); L[o+4]=bits[0]; o+=5; ne++;}
+        real[0]=Math.min(T.geo[f.a].fill*T.geo[f.a].h[t.edgeAxis],2*t.half[1]); L[o+4]=bits[0]; o+=5; ne++;}
     }
     // The grip on the head counts the standing wood only: a loose chip
     // riding on the blade does not hold it.
@@ -215,7 +215,7 @@ export class GpuTrunk {
     const m=this.stage.getMappedRange(0,total), words=new Uint32Array(m.slice(0,hb));
     const out={flag:words[0],ids:words.slice(2,2+Math.min(510,words[1])),s:new Float32Array(words.buffer,2048,32)};
     this.N.set(new Float32Array(m,hb,NODE*T.nodes));
-    if(full) {this.S.set(new Float32Array(m,hb+nb,sb/4)); this.F.set(new Float32Array(m,hb+nb+sb,fb/4));}
+    if(full && out.flag) {this.S.set(new Float32Array(m,hb+nb,sb/4)); this.F.set(new Float32Array(m,hb+nb+sb,fb/4));}
     this.stage.unmap();
     return out;
   }
@@ -266,13 +266,22 @@ export class GpuTrunk {
     const T=this.trunk, sets=[new Set(),new Set(),new Set()], [open,cut,ground]=sets;
     for(const w of h.ids) sets[w%4].add(w>>2);
     for(const e of ground) if(!T.eroded[e]) {
-      T.erode(e); T.lost.volume+=T.geo[e].volume; T.lost.mass+=T.options.wood.density*T.geo[e].volume;
+      this.release(e); T.erode(e); T.lost.volume+=T.geo[e].volume; T.lost.mass+=T.options.wood.density*T.geo[e].volume;
     }
     if(cut.size) T.cutting([...cut]);
     const rest=[...open].filter(i=>{const f=T.faces[i]; return f.crack<0 && !T.eroded[f.a] && !T.eroded[f.b];});
     if(rest.length) T.activate(rest);
     if(T.stale) {T.stale=false; T.dt=T.stableStep();}
     this.stats.events++; this.stats.ground=(this.stats.ground||0)+ground.size;
+  }
+  // Energy of the springs between the head and a cell about to leave.
+  release(e) {
+    const T=this.trunk, k=T.tool?.stiffness, h=T.geo[e].h, da=T.geo[e].fill*.25*(h[0]*h[1]+h[1]*h[2]+h[2]*h[0])/3;
+    if(!k) return;
+    for(let p=0;p<8;p++) {
+      const n=T.cn[8*e+p], R=this.N[NODE*n+8];
+      if(R>0 && T.area[n]>0) T.energy.eroded+=.5*R*R*da/(k*T.area[n]**2);
+    }
   }
   // A loose chip in free flight (no force from the head nor from a crack
   // face for 50 µs) is a rigid body: it leaves the model, its energy
@@ -301,12 +310,13 @@ export class GpuTrunk {
   async blow({frame,chips,alive=()=>true,batch=50,limit=.012,steps=500}={}) {
     this.grip=this.clampMax=this.still=0; this.loaded=false; this.free=null;
     this.load({limit,steps});
-    let deepest=0;
+    // On a small trunk the whole state costs less to read every time than a
+    // second trip to the card at each change of the mesh.
+    const small=this.trunk.cellCount<3500;
     while(alive()) {
-      const h=await this.run(batch,false);
-      deepest=Math.min(deepest,h.s[12]);
+      const h=await this.run(batch,small);
       if(!h.flag) {this.nodes(h); frame?.(false); continue;}
-      const f=await this.run(0,true);
+      const f=small?h:await this.run(0,true);
       this.state(f);
       frame?.(true);
       if(f.s[13]) return ["","stuck","released","limit"][f.s[13]];

@@ -64,7 +64,7 @@ Le calcul reprend la loi orthotrope du moteur C++ : écrouissage en écrasement,
 
 ## Abattage : couper un tronc
 
-Le bouton **Abattage** ouvre le pied d’un épicéa vert. Le calcul porte sur 50 cm de tronc encastré en haut et en bas ; le reste de l’arbre n’est qu’affiché. Le curseur devient une hache là où un clic frappe ; ailleurs, une main indique que glisser tourne la vue. Survoler le tronc entre 18 et 32 cm de haut place la lame, marquée d’un trait sur l’écorce, sur un plan horizontal, par pas de 10 mm. **Frapper** lance le coup à cet endroit, du côté visé. Le coup est calculé en arrière-plan et s’affiche au ralenti.
+Le bouton **Abattage** ouvre le pied d’un épicéa vert. Le calcul porte sur 50 cm de tronc encastré en haut et en bas ; le reste de l’arbre n’est qu’affiché. Le curseur devient une hache là où un clic frappe ; ailleurs, une main indique que glisser tourne la vue. Survoler le tronc entre 18 et 32 cm de haut place la lame, marquée d’un trait sur l’écorce, sur un plan horizontal, par pas de 10 mm (17,5 mm en temps réel). La lame suit aussi le pointeur en largeur : il faut entamer les flancs du tronc pour l’abattre. **Frapper** lance le coup à cet endroit, du côté visé. Le coup est calculé en arrière-plan et s’affiche au ralenti.
 
 | Réglage | Plage | Défaut |
 | --- | --- | --- |
@@ -72,9 +72,9 @@ Le bouton **Abattage** ouvre le pied d’un épicéa vert. Le calcul porte sur 5
 | **Vitesse à l’impact** | 5 à 16 m/s | 11 m/s |
 | **Angle du tranchant** | 18 à 45° | 25° |
 | **Frottement acier-bois** | 0,10 à 0,70 | 0,40 |
-| **Traction maximale du bûcheron** | 200 à 3 000 N | 1 200 N |
+| **Traction maximale du bûcheron** | 200 à 6 000 N | 3 500 N |
 | **Diamètre**, **Hauteur de l’arbre**, **Inclinaison** | 12 à 26 cm, 6 à 25 m, 0 à 10° | 18 cm, 14 m, 3° |
-| **Précision du maillage** | Rapide, Fine | Rapide |
+| **Précision du maillage** | Temps réel, Rapide, Fine | Rapide |
 
 Aucune mesure publiée ne donne la vitesse d’une hache d’abattage. 9,6 m/s est la moyenne mesurée au fendage (Päivinen et Heinimaa, 2009). Le frottement acier-bois augmente avec l’humidité (McKenzie et Karpovich, 1968) : 0,4 est un ordre de grandeur pour du bois vert.
 
@@ -82,9 +82,11 @@ Après chaque coup, si la hache reste **plantée**, maintenir **Retirer la hache
 
 Avec WebGPU (Chrome ou Edge à jour), l’impact se joue à sa vitesse réelle. Un coup demande 2 à 6 s de calcul sur une GTX 1060, pour 4 à 10 ms de choc : il est donc calculé d’avance, dès que la lame est placée, sur une copie du tronc. Au clic, la hache s’arme, frappe une fois et revient en garde, en 0,6 s jusqu’à l’impact. Si le calcul n’est pas fini, elle s’arme à mesure qu’il avance. Une barre en bas de la fenêtre indique la part calculée, estimée d’après le ralentissement de la tête puis le relâchement du bois. Changer de visée ou de réglage relance la préparation. « Revoir au ralenti » rejoue le dernier coup en quatre secondes.
 
+Le niveau **Temps réel** utilise environ 1 500 cellules au lieu de 7 500. Un coup se calcule en 0,4 à 1 s : l’impact suit le clic de 0,6 à 0,7 s, la durée du geste, sans barre ni attente. Si le calcul n’est pas fini à l’impact, la hache s’enfonce au rythme du calcul. Les profondeurs restent proches du niveau Fine, mais les éclats sont plus gros et l’entaille perd environ deux fois trop de bois.
+
 Quand la hache reste plantée, maintenir le clic dessus (ou le bouton « Retirer la hache ») : la traction monte jusqu’à la libérer, puis on peut frapper de nouveau.
 
-Sans WebGPU, le calcul se fait sur le processeur, en 1 à 3 min par coup. La ligne sous la vue indique lequel des deux est utilisé. Abattre un arbre demande des centaines de coups : le bac à sable sert surtout à étudier une entaille. Voir [la validation de l’abattage](docs/validation.md#abattage) pour le modèle, les résultats et les limites.
+Sans WebGPU, le calcul se fait sur le processeur, en 1 à 3 min par coup, ou 7 à 15 s au niveau Temps réel, et la barre reste affichée. La ligne sous la vue indique lequel des deux est utilisé. Au niveau Temps réel, un tronc de 14 à 18 cm tombe en une vingtaine de coups répartis sur sa largeur. Voir [la validation de l’abattage](docs/validation.md#abattage) pour le modèle, les résultats et les limites.
 
 La démo [Arbres](demos/arbres/index.html) propose le marteau et la hache. Sa hache utilise une loi d’énergie ajustée sur ces calculs, en temps réel.
 

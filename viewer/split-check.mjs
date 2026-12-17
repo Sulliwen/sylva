@@ -7,6 +7,7 @@ import {Law,spruce,freshState} from "./split/law.js";
 import {Geometry,integrate} from "./split/hex8.js";
 import {element,prepare,flatten,STATE} from "./split/kernel.js";
 import {Log,axeDefaults} from "./split/log.js";
+import {Trunk,fellingAxe} from "./split/fell.js";
 
 const full=process.argv.includes("--full");
 const line=(...a)=>console.log(...a);
@@ -106,4 +107,31 @@ if(full) {
     line(`Warguła ${angle}° case ${kase}: model ${peak.toFixed(0)} N at ${(at*1e3).toFixed(1)} mm, measured about ${measured[key]} N, pieces ${log.pieces}`);
   }
 }
+// Felling, real time level: kerfs at three heights and two offsets on one
+// trunk. The lips of a kerf must not be pushed through the head of a blow
+// struck beside it (energy then appears in the contact).
+{
+  const T=new Trunk({level:2,radius:.06});
+  const full=T.section(-1).area/(Math.PI*.06**2);
+  assert(Math.abs(full-1)<.02, "the section of the trunk must match its diameter");
+  const depth=[];
+  for(const [z,y] of [[.25,0],[.2675,0],[.25,.03],[.2675,0]]) {
+    assert(T.chop(fellingAxe(),z,-1,y), "the head must meet the wood");
+    for(let i=0;i<T.nodes;i++) if(T.lip[i])
+      assert(Math.abs(T.X[3*i+2]-T.tool.plane)<1e-9, "lips belong to the plane being struck");
+    // Coming in by the flank, a node of either lip starts at no depth.
+    const {nose,half}=T.tool, n=[0,0,0];
+    for(const lip of [-1,0,1]) for(const u of [-1,1]) {
+      const d=T.distance(nose[0]-.09,nose[1],nose[2]+u*(half[0]-1e-5),u,n,lip);
+      assert(Math.abs(d)<1e-4, "the flank of the head must be met without a jump");
+    }
+    const start=T.time; let deep=0;
+    while(T.time-start<4e-3) {T.step(); deep=Math.max(deep,T.depth());}
+    const error=T.total()-T.referenceEnergy; depth.push(deep*1e3);
+    assert(Math.abs(error)<2, `felling blow: balance error ${error.toFixed(2)} J`);
+    T.extract(); T.chips(); T.relax(200,1e-3);
+  }
+  line("felling, real time level: depths "+depth.map(d=>d.toFixed(1)).join(", ")+" mm, energy balanced");
+}
+
 line("split checks passed");

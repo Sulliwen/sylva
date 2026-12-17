@@ -1,8 +1,8 @@
 // Felling blows on a standing trunk, computed off the page's thread.
 // Messages in:
 //   {type:"build", radius, level, tree}
-//   {type:"prepare", axe, z, side}  compute this blow ahead, on a copy
-//   {type:"chop", axe, z, side}     one blow (the trunk keeps its state)
+//   {type:"prepare", axe, z, side, y}  compute this blow ahead, on a copy
+//   {type:"chop", axe, z, side, y}     one blow (the trunk keeps its state)
 //   {type:"pull", force}            try to pull the planted axe out
 //   {type:"stop"}
 // Messages out: "mesh", "frame", "done" (end of the blow), "after"
@@ -72,11 +72,12 @@ const LIMIT=.012;            // longest blow
 
 self.onmessage=e=>{
   const m=e.data;
-  const key=JSON.stringify([m.axe,m.z,m.side]);
+  const key=JSON.stringify([m.axe,m.z,m.side,m.y]);
   if(m.type==="build") {drop(); queue(mine=>build(m,mine));}
   else if(m.type==="prepare") {
-    // On the processor a blow takes minutes: none is started unasked.
-    if(card && trunk && !trunk.tool && !job?.live && job?.key!==key || job && !job.live && job.key!==key) start(m,key,false);
+    // On the processor a blow takes minutes, except in real time mode: none
+    // is started unasked.
+    if((card || trunk?.quick) && trunk && !trunk.tool && !job?.live && job?.key!==key || job && !job.live && job.key!==key) start(m,key,false);
   }
   else if(m.type==="chop") {
     if(job && !job.live && job.key===key) {
@@ -97,6 +98,9 @@ function start(m,key,live) {
     if(!own.live) trunk=copy(own.base);
     surfaceKey=""; shown=0; progress(0);
     await chop(m,mine);
+    // Energy out of balance (seen about once in 300 blows): computed again,
+    // as long as nothing of it has been shown.
+    if(mine===token && !own.live && unsound) {own.log=[]; trunk=copy(own.base); surfaceKey=""; await chop(m,mine);}
     if(mine!==token) return;
     own.over=true; progress(1);
     if(own.live) job=null;
@@ -117,7 +121,7 @@ async function build(m,mine) {
   self.postMessage({type:"engine",gpu:!!card});
   surfaceKey="";
   postMesh();
-  self.postMessage({type:"ready",cells:trunk.cellCount,nodes:trunk.nodes,planes:trunk.planes(),
+  self.postMessage({type:"ready",cells:trunk.cellCount,nodes:trunk.nodes,planes:trunk.planes(),offsets:trunk.offsets(),
     zone:trunk.zone,height:trunk.options.length,section:trunk.section(m.fall??-1)});
 }
 
@@ -179,8 +183,13 @@ function postFrame() {
 
 async function chop(m,mine) {
   if(trunk.tool) trunk.removeTool();
-  trunk.chop(m.axe,m.z,m.side);
   flown=[];
+  // Through a notch as wide as the head: no wood on its way.
+  if(!trunk.chop(m.axe,m.z,m.side,m.y)) {
+    postFrame();
+    post({type:"done",state:"missed",peak:0,deepest:0,need:0,...readings()});
+    return after(mine,0);
+  }
   if(card) return chopOnCard(mine);
   const start=trunk.time, t=trunk.tool;
   let next=start, peak=0, last=performance.now(), still=null, clamp=0, deepest=0, state="limit";
@@ -224,7 +233,7 @@ async function chopOnCard(mine) {
   // the position and the head at every reading.
   const now=()=>({...full,time:own.time-t.start,nose:t.nose.slice(),side:t.side,vz:t.vz,
     force:own.stats.toolForce,clamp:c.grip,depth:own.depth()});
-  const state=await c.blow({alive:()=>mine===token,
+  const state=await c.blow({batch:own.quick?40:50,alive:()=>mine===token,
     frame:whole=>{
       if(mine!==token) return;
       if(whole) full=readings();
@@ -248,7 +257,9 @@ async function chopOnCard(mine) {
 }
 
 // End of the blow. Pieces left loose fall at once, before the wood settles.
+let unsound=false;
 async function finish(mine,done) {
+  unsound=Math.abs(done.error)>8;
   if(done.state==="released") {trunk.removeTool(); shed();}
   post(done);
   if(done.state==="released") await after(mine,0);

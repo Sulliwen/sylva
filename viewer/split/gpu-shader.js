@@ -242,6 +242,7 @@ fn head(q0:vec3f,hint:f32,lip:f32,n:ptr<function,vec3f>)->f32 {
     let far=-1e-4;
     d=(max(far,lip*x)-p.taper*z)*inv+r; nx=select(0.,lip*inv,lip*x>far); nz=-p.taper*inv;
     cap=lip*x-(p.width*.5-r); if(cap>d) {d=cap; nx=lip; nz=0.;}
+    cap=-lip*x-(p.width*.5-r); if(cap>d) {d=cap; nx=-lip; nz=0.;}
   } else {
     z-=r; d=(abs(x)-p.taper*z)*inv; nx=s*inv; nz=-p.taper*inv;
     if(z+p.taper*abs(x)<0.) {let l=length(vec2f(x,z)); d=l; nx=select(0.,x/l,l>1e-12); nz=select(-1.,z/l,l>1e-12);}

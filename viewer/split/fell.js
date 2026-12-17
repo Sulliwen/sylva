@@ -40,8 +40,23 @@ export function greenSpruce() {
 // cut zone (spacing of the blow planes); across: along the edge.
 export const trunkLevels=[
   {fine:.006,along:.01,across:.016,growth:1.4,ceiling:.04},
-  {fine:.004,along:.007,across:.011,growth:1.3,ceiling:.03}
+  {fine:.004,along:.007,across:.011,growth:1.3,ceiling:.03},
+  // Real time: about 1,400 cells, a blow in half a second on a graphics card.
+  {fine:.0129,along:.0175,across:.0225,growth:1.6,ceiling:.06,band:.007}
 ];
+
+// The cheeks drive ahead of them a band of wood crushed across the grain to
+// about half its size. Whatever the mesh, that band is one cell thick along
+// the grain, so the work it takes grows with the cell. "band" is the
+// thickness the crushing strengths stand for: they are scaled by
+// band / along (crack band method, Bažant and Oh 1983), here to the cells of
+// the fine level. See docs/validation.md.
+function banded(wood,L) {
+  if(!L.band) return wood;
+  const c=L.band/L.along;
+  const soft=h=>new Hardening(h.yieldStress*c,h.saturation*c,h.exponent,h.slope*c,h.onset,h.densification*c);
+  return {...wood,crush:[soft(wood.crush[0]),wood.crush[1],soft(wood.crush[2])]};
+}
 
 export function fellingAxe() {
   // Felling axe: thinner bit than a splitting axe, green wood friction.
@@ -86,11 +101,21 @@ export class Trunk extends Log {
     // notch can go past the pith.
     const x=spaced(-R,R,L.fine);
     const ny=Math.max(4,2*Math.round(R/L.across));
-    const y=Array.from({length:ny+1},(_,j)=>-R+2*R*j/ny);
+    let y=Array.from({length:ny+1},(_,j)=>-R+2*R*j/ny);
+    if(L.band) {
+      // Large cells: lines at the corners of the edge, or its footprint
+      // depends on the diameter.
+      const b=Math.min(.045,R/2), n=2*Math.max(1,Math.round(b/L.across)), side=Math.max(1,Math.round((R-b)/(1.2*L.across)));
+      const rim=Array.from({length:side},(_,j)=>b+(R-b)*(j+1)/side);
+      y=[...rim.map(v=>-v).reverse(),...Array.from({length:n+1},(_,j)=>-b+2*b*j/n),...rim];
+    }
     const z=grow(grow(spaced(cut[0],cut[1],L.along),0,L.along,L.growth,L.ceiling),H,L.along,L.growth,L.ceiling);
-    super({radius:R,length:H,grid:{x,y,z},block:null,wood:opts.wood||greenSpruce(),
+    super({radius:R,length:H,grid:{x,y,z},block:null,fill:!!L.band,wood:banded(opts.wood||greenSpruce(),L),
       fixed:(X,Y,Z)=>Z<1e-9||Z>H-1e-9,...(opts.options||{})});
     this.sideAxis=2;
+    this.quick=!!L.band;
+    // The edge meets the wood itself, not the band.
+    this.edgeStress=(opts.wood||greenSpruce()).crush[0].yieldStress;
     this.tree={...treeDefaults(),...(opts.tree||{})};
     this.zone=cut;
     this.blows=0; this.lost={volume:0,mass:0,chips:0};
@@ -103,14 +128,21 @@ export class Trunk extends Log {
     for(const g of this.planes()) if(Math.abs(g-z)<Math.abs(best-z)) best=g;
     return best;
   }
-  // One horizontal blow at height z, from side -1 (-x bark) or +1.
-  chop(axe,z,side=-1) {
+  // Where the middle of the edge can land across the trunk: mesh lines, not
+  // too close to the rim.
+  offsets() {return this.grid.y.filter(y=>Math.abs(y)<=.62*this.options.radius);}
+  // One horizontal blow at height z, from side -1 (-x bark) or +1, the
+  // middle of the edge at y. Returns false when the head meets no wood.
+  chop(axe,z,side=-1,y=0) {
     const a=axe;
     z=this.snap(z);
+    y=this.offsets().reduce((b,v)=>Math.abs(v-y)<Math.abs(b-y)?v:b,0);
     const u=[0,0,1], A=[0,-side,0], B=[side,0,0];   // b = u x a, strike along -b
-    // Nose 0.4 mm outside the outermost wood in the head's footprint.
-    const out=this.boundAlong(z,a,side)[0];
-    const nose=[out+side*.0004,0,z];
+    this.markLips(z);
+    // Nose 0.4 mm short of the first contact.
+    const out=this.firstContact(z,a,side,y);
+    if(out===null) return false;
+    const nose=[out+side*.0004,y,z];
     this.tool={nose,half:[a.width/2,a.edge/2,a.length],radius:a.radius,
       taper:Math.tan(a.angle*Math.PI/360),width:a.width,mass:a.mass,vx:0,vz:-a.speed,fx:0,fz:0,
       stiffness:80e9,damping:.2,friction:a.friction,start:this.time,embedded:false,peak:0,stopped:-1,
@@ -118,7 +150,7 @@ export class Trunk extends Log {
       // Far corners of an axis-2 face along the strike (x bit is p&1).
       far:side<0?[1,3]:[0,2],
       // The edge pushes the fibres sideways: crushing across the grain.
-      edgeStress:this.options.wood.crush[0].yieldStress,
+      edgeStress:this.edgeStress,
       side,plane:z};
     this.cut=[]; this.edge=[];
     const g=this.cgrid;
@@ -127,32 +159,56 @@ export class Trunk extends Log {
       if(f.axis!==2 || f.crack>=0 || this.eroded[f.a] || this.eroded[f.b]) continue;
       const plane=this.grid.z[g[3*f.a+2]+1];
       if(Math.abs(plane-z)>1e-9) continue;
-      const y0=this.grid.y[g[3*f.a+1]], y1=this.grid.y[g[3*f.a+1]+1];
-      if(y1<-a.edge/2 || y0>a.edge/2) continue;
+      // Cut where the middle of the face is under the edge.
+      const j=g[3*f.a+1], mid=(this.grid.y[j]+this.grid.y[j+1])/2;
+      if(Math.abs(mid-y)>a.edge/2+1e-9) continue;
       this.cut.push(i);
     }
     this.blows++;
     this.dt=this.stableStep();
     this.evaluate(0);
+    // Old splinters in the way: start a little further back.
+    for(let i=0;i<30 && this.energy.contact>.2;i++) {nose[0]+=side*.001; this.evaluate(0);}
     this.updateKinetic();
     this.referenceEnergy=this.total();
+    return true;
   }
-  boundAlong(z,a,dir) {
-    // Outermost x of the wood in the head's footprint, on side dir.
-    const x=this.x;
-    let best=dir<0?Infinity:-Infinity;
+  // Lips of the plane about to be struck: its nodes held by cells of one
+  // side only. Those of a kerf at another height lie wholly beside the
+  // blade: kept as lips, they would be pushed through the head.
+  markLips(z) {
+    this.lip.fill(0,0,this.nodes);
+    const sides=new Uint8Array(this.nodes);
+    for(let e=0;e<this.cellCount;e++) {
+      if(this.eroded[e]) continue;
+      for(let p=0;p<8;p++) {
+        const n=this.cn[8*e+p];
+        if(Math.abs(this.X[3*n+2]-z)<1e-9) sides[n]|=p>>2?1:2;     // cell below or above
+      }
+    }
+    for(let i=0;i<this.nodes;i++) if(sides[i]===1) this.lip[i]=-1; else if(sides[i]===2) this.lip[i]=1;
+  }
+  // x of the nose when the head, coming from side dir, first touches the
+  // wood: a node beside the blade plane meets the cheek once the nose is
+  // past it. Nothing happens before, along a kerf already open.
+  firstContact(z,a,dir,y) {
+    const x=this.x, taper=Math.tan(a.angle*Math.PI/360);
+    let best=Infinity;
     for(let i=0;i<this.nodes;i++) {
       if(this.dead[i]) continue;
-      if(Math.abs(x[3*i+2]-z)>a.width/2+.002 || Math.abs(x[3*i+1])>a.edge/2) continue;
-      best=dir<0?Math.min(best,x[3*i]):Math.max(best,x[3*i]);
+      const u=x[3*i+2]-z, dz=Math.abs(u), lip=this.lip[i];
+      if(dz>a.width/2 || Math.abs(x[3*i+1]-y)>a.edge/2+1e-6) continue;
+      // A lip that has closed past the plane is met by the edge itself.
+      const back=Math.max(0,lip?lip*u:dz-a.radius)/taper;
+      if(back<a.length) best=Math.min(best,-dir*x[3*i]+back);
     }
-    return [best];
+    return best<Infinity?-dir*best:null;
   }
   // Depth of the edge past the bark it started from.
   depth() {
     const t=this.tool;
     if(!t) return 0;
-    const R=this.options.radius;
+    const R=Math.sqrt(this.options.radius**2-t.nose[1]**2);
     return t.side<0?t.nose[0]+R:R-t.nose[0];
   }
   // Deepest point of the cut, from the bark on either side: faces of the
@@ -254,6 +310,13 @@ export class Trunk extends Log {
     }
     return out;
   }
+  // True area of the trunk over the area of its cells, which large cells
+  // miss by a few percent.
+  roundness() {
+    let A=0; const g=this.cgrid;
+    for(const f of this.faces) if(f.axis===2 && g[3*f.a+2]===0) A+=f.area;
+    return Math.PI*this.options.radius**2/A;
+  }
   // Weakest horizontal section in the cut zone against the tree's weight
   // and lean. Faces carry in proportion to their remaining cohesion.
   // fall: direction the tree leans (-1 toward -x, +1 toward +x).
@@ -263,7 +326,7 @@ export class Trunk extends Log {
     const mass=T.density*T.form*Math.PI*R*R*T.height;
     const W=mass*GRAVITY, e=T.centre*T.height*Math.sin(T.lean*Math.PI/180);
     const M=W*e;
-    const g=this.cgrid, planes=new Map();
+    const g=this.cgrid, planes=new Map(), whole=this.quick?this.roundness():1;
     for(const f of this.faces) {
       if(f.axis!==2 || this.eroded[f.a] || this.eroded[f.b]) continue;
       const z=this.grid.z[g[3*f.a+2]+1];
@@ -272,7 +335,7 @@ export class Trunk extends Log {
       if(keep<=0) continue;
       if(!planes.has(z)) planes.set(z,[]);
       // Position along the fall direction (compression side positive).
-      planes.get(z).push([fall*this.center[3*f.a],f.area*keep]);
+      planes.get(z).push([fall*this.center[3*f.a],f.area*keep*whole]);
     }
     let worst=null;
     for(const z of this.planes()) {

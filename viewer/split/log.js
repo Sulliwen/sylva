@@ -45,6 +45,16 @@ export function axeDefaults() {
   return {mass:2.0,speed:9.6,angle:40,width:.05,edge:.1,length:.17,radius:.0003,friction:.25};
 }
 
+// Share of the rectangle [x0,x1] x [y0,y1] inside the disc of radius R.
+function discShare(R,x0,x1,y0,y1) {
+  const n=64; let s=0;
+  for(let i=0;i<n;i++) {
+    const x=x0+(x1-x0)*(i+.5)/n, c=Math.sqrt(Math.max(0,R*R-x*x));
+    s+=Math.max(0,Math.min(y1,c)-Math.max(y0,-c));
+  }
+  return s/(n*(y1-y0));
+}
+
 export class Log {
   // opts: radius, length, level, aim (blade plane offset from the pith, m),
   // wood (property set), block {radius,height,stiffness,friction}.
@@ -71,7 +81,15 @@ export class Log {
     if(o.grid) {gx.splice(0,gx.length,...o.grid.x); gy.splice(0,gy.length,...o.grid.y); gz.splice(0,gz.length,...o.grid.z);}
     this.grid={x:gx,y:gy,z:gz};
     const nx=gx.length-1, nyc=gy.length-1, nz=gz.length-1;
-    const inside=(i,j)=>{const xc=(gx[i]+gx[i+1])/2, yc=(gy[j]+gy[j+1])/2; return o.box?true:xc*xc+yc*yc<=R*R;};
+    // o.fill: cells cut by the bark kept with the share of wood they hold.
+    const fills=new Map();
+    const fill=(i,j)=>{
+      if(!o.fill) return 1;
+      const key=j*nx+i; let s=fills.get(key);
+      if(s===undefined) fills.set(key,s=discShare(R,gx[i],gx[i+1],gy[j],gy[j+1]));
+      return s;
+    };
+    const inside=(i,j)=>{if(o.fill) return fill(i,j)>.1; const xc=(gx[i]+gx[i+1])/2, yc=(gy[j]+gy[j+1])/2; return o.box?true:xc*xc+yc*yc<=R*R;};
     const cellAt=this.cellAt=new Int32Array(nx*nyc*nz).fill(-1);
     this.dims=[nx,nyc,nz];
     const vertexAt=new Int32Array((nx+1)*(nyc+1)*(nz+1)).fill(-1);
@@ -128,13 +146,13 @@ export class Log {
       // Cylindrical orthotropy: R radial from the pith, T tangential, L axial.
       const r=Math.hypot(c[0],c[1]), cr=r>1e-9?c[0]/r:1, sr=r>1e-9?c[1]/r:0;
       const B=o.grain||[[cr,sr,0],[0,0,1],[sr,-cr,0]];
-      const key=h.map(a=>a.toFixed(7)).join()+"|"+cr.toFixed(9)+","+sr.toFixed(9);
+      const key=h.map(a=>a.toFixed(7)).join()+"|"+cr.toFixed(9)+","+sr.toFixed(9)+"|"+fill(i,j);
       let g=geoCache.get(key);
-      if(!g) {g=new Geometry(this.law,h,B); g.flat=flatten(g); geoCache.set(key,g);}
+      if(!g) {g=new Geometry(this.law,h,B); g.fill=fill(i,j); g.volume*=g.fill; g.flat=flatten(g); geoCache.set(key,g);}
       this.geo[e]=g;
       this.flat[e]=g.flat;
       const vol=g.volume;
-      const area=.25*(h[0]*h[1]+h[1]*h[2]+h[2]*h[0])/3;
+      const area=g.fill*.25*(h[0]*h[1]+h[1]*h[2]+h[2]*h[0])/3;
       for(let p=0;p<8;p++) {
         const v=this.cn[8*e+p];
         this.mass[v]+=rho*vol/8;
@@ -318,6 +336,9 @@ export class Log {
       d=(Math.max(far,lip*x)-t.taper*z)*inv+t.radius; nx=lip*x>far?lip*inv:0; nz=-t.taper*inv;
       cap=lip*x-(t.width/2-t.radius);
       if(cap>d) {d=cap; nx=lip; nz=0;}
+      // A loose lip gone round to the other side meets the flank there.
+      cap=-lip*x-(t.width/2-t.radius);
+      if(cap>d) {d=cap; nx=-lip; nz=0;}
     } else {
       z-=t.radius;
       d=(Math.abs(x)-t.taper*z)*inv;
@@ -451,7 +472,7 @@ export class Log {
       this.cn[8*e+i]=id;
       const g=this.geo[e], h=g.h;
       this.mass[id]+=rho*g.volume/8;
-      this.area[id]+=.25*(h[0]*h[1]+h[1]*h[2]+h[2]*h[0])/3;
+      this.area[id]+=g.fill*.25*(h[0]*h[1]+h[1]*h[2]+h[2]*h[0])/3;
       this.support[id]=weight[i]*this.mass[id];
       sideSum[group[i]]+=this.center[3*e+this.sideAxis]-this.X[3*id+this.sideAxis];
     }
@@ -535,7 +556,7 @@ export class Log {
     E.eroded+=this.bulk[e]+this.stab[e]+(S[o+27]+S[o+28])*vol;
     this.eroded[e]=1;
     this.localForce.fill(0,24*e,24*e+24);
-    const dm=this.options.wood.density*vol/8, da=.25*(h[0]*h[1]+h[1]*h[2]+h[2]*h[0])/3;
+    const dm=this.options.wood.density*vol/8, da=g.fill*.25*(h[0]*h[1]+h[1]*h[2]+h[2]*h[0])/3;
     for(let p=0;p<8;p++) {
       const n=this.cn[8*e+p];
       E.eroded+=.5*dm*(v[3*n]**2+v[3*n+1]**2+v[3*n+2]**2);
@@ -925,7 +946,7 @@ export class Log {
       for(const id of ids) {M+=m[id]; w+=m[id]*(vel[3*id]*B[0]+vel[3*id+1]*B[1]+vel[3*id+2]*B[2]);}
       const u=t.vz-w/M;
       if(u>=0) return true;
-      const length=Math.min(this.geo[f.a].h[t.edgeAxis],t.half[1]*2);
+      const length=Math.min(this.geo[f.a].fill*this.geo[f.a].h[t.edgeAxis],t.half[1]*2);
       const meff=1/(1/t.mass+1/M);
       const J=Math.min(stress*width*length*dt,-u*meff);
       t.vz+=J/t.mass;
