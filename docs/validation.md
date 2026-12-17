@@ -148,6 +148,31 @@ Le niveau Fin donne 25,5 mm au premier coup à 14 m/s, avec un rejet de 2,5 m/s.
 
 Le bilan d’énergie reste à moins de 0,6 J sur ces coups, et à 0,22 J après trois coups dans une entaille puis un quatrième 3 cm plus haut. Une lèvre d’une ancienne entaille, refermée de l’autre côté du plan de la lame, est prise au plan ; sa normale suit le gradient de cette distance, sinon la tête gagnait jusqu’à 7 J en la frôlant. Les copeaux font la taille d’une cellule (1 à 3 g), car la rupture suit les faces du maillage. Deux entailles à 25 et 28 cm libèrent 64 g en quatre coups.
 
+### Calcul sur la carte graphique
+
+`viewer/split/gpu.js` et `gpu-shader.js` font tourner le même modèle en WebGPU, en simple précision. La carte calcule les étapes : cellules, fissures, critères d’ouverture, contact et mouvement de la tête. Quand une face doit s’ouvrir (50 à 160 fois par coup, sur environ 4 500 étapes), elle se fige et `log.js` modifie le maillage sur le processeur. Le calcul des cellules seul s’écarte de la double précision de 0,0001 % après 200 étapes.
+
+Différences avec le calcul sur processeur :
+
+- intégration saute-mouton au lieu de kick-drift-kick ;
+- frottement entre lèvres résolu en parallèle, avec une impulsion plafonnée par point ;
+- pas de contact entre un éclat détaché et le bois au-delà de la face qu’il a quittée ;
+- un éclat libre sans aucun effort pendant 50 µs sort du modèle et vole en corps rigide ; écrasé à moins de 45 % de son volume, il est retiré ;
+- la fin du coup est jugée sur le serrage du bois resté debout, sans les éclats posés sur la lame ;
+- retour au repos par amortissement visqueux.
+
+Tronc de 20 cm, niveau Rapide, profondeur de chaque coup dans la même entaille :
+
+| Vitesse | Carte graphique | Processeur |
+| ---: | ---: | ---: |
+| 8 m/s | 11,7 ; 18,4 mm | 11,5 ; 16,4 mm |
+| 11 m/s | 17,5 ; 29,3 ; 40,8 mm | 16,9 ; 26,5 ; 36,0 mm |
+| 14 m/s | 23,7 mm | 23,4 mm |
+
+Le premier coup concorde à 4 % près. Les coups suivants entrent 11 à 13 % plus profond ; la cause n’est pas établie, le contact manquant entre éclats et bois est le premier suspect. C’est l’ordre de grandeur de l’effet du maillage (9 % entre Rapide et Fin à 14 m/s). Diviser le pas de temps par deux ne change pas les profondeurs de plus de 1 %. Le bilan d’énergie est resté sous 0,6 J dans ces essais, et sous 1,6 J dans la page. La hache reste parfois plantée, par exemple dans une seconde entaille 3 cm plus haut. L’issue, plantée ou rejetée, est sensible aux détails numériques : avec un plafond de frottement plus bas entre lèvres, le premier coup à 8 m/s restait planté.
+
+Sur une GTX 1060, un coup prend 3 à 8 s, contre 80 à 130 s sur processeur. La simulation reste un ralenti : elle couvre 4 à 10 ms de temps réel.
+
 ### Loi réduite de la démo Arbres
 
 Un coup complet coûte trop cher pour un jeu. `demos/arbres/chop.js` reprend donc les calculs complets à 8 et 11 m/s sous forme d’une loi d’énergie. Le travail pour passer de la profondeur D₀ à D₁ vaut A (D₁ − D₀) + B (D₁² − D₀²) / 2, avec A = 3,77 kN (arête et coupe) et B = 173 kN/m (joues). La part restituée vaut 0,25. La loi reproduit les cinq coups de calibration à 12 % près au plus (ajustement fait avant la dernière correction du contact, qui a changé les profondeurs de moins de 3 %). Elle reproduit aussi à 6 % près les trois coups à 14 m/s, qui n’ont pas servi à l’ajustement. `node demos/arbres/check.mjs` le vérifie. Le terme de joue est réparti entre les deux lèvres. Une lèvre dont le bois a sauté ne compte plus que sous le fond de l’éclat : une entaille ouverte avance plus vite. Le bois compris entre deux entailles distantes de moins de 7 cm saute en éclat. La chute utilise la même charnière plastique, sur une grille de 4 mm. Les autres essences sont extrapolées par leur masse volumique, sans calcul complet.
@@ -156,7 +181,7 @@ Avec cette loi, à 11 m/s, il faut environ 300 coups pour un bouleau de 24 cm, 3
 
 ### Limites
 
-- Un coup coûte de 1,5 à 3 min sur un processeur. Un abattage complet demanderait des heures : il faudrait le calcul sur carte graphique (WebGPU).
+- Un coup coûte 3 à 8 s sur une GTX 1060, et 1 à 3 min sur un processeur. Un abattage complet, de plusieurs centaines de coups, reste long.
 - La coupe suit des plans de faces horizontaux, et la tête ne tourne pas.
 - Le tronc est homogène, sans nœuds, aubier, écorce mécanique ni contreforts racinaires.
 - La charnière est un critère de section plastique, pas un calcul de la chute : pas de rupture progressive de la charnière, de glissement sur la souche ou de fente du tronc (« chaise de barbier »).

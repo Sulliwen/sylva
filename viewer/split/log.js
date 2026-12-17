@@ -235,12 +235,14 @@ export class Log {
   }
   // Insert the cohesive surface of blade-plane faces the edge has reached.
   // The edge reaches a face when its apex is level with the face's top.
-  cutting() {
+  // "ready": faces already found to be reached (gpu.js).
+  cutting(found=null) {
     const t=this.tool;
     if(!t || !this.cut.length) return;
-    const ready=[], k=t.cutAxis, x=this.x, q=this.scratch;
+    const ready=found?[...found]:[], k=t.cutAxis, x=this.x, q=this.scratch;
     // Reached when the apex is level with the face's leading edge.
-    this.cut=this.cut.filter(i=>{
+    if(found) {const hit=new Set(found); this.cut=this.cut.filter(i=>!hit.has(i));}
+    else this.cut=this.cut.filter(i=>{
       const f=this.faces[i];
       let top=-Infinity;
       for(let p=0;p<4;p++) {const id=this.cn[8*f.a+corner(k,1,p)]; top=Math.max(top,this.local(x[3*id],x[3*id+1],x[3*id+2],q)[2]);}

@@ -55,7 +55,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   const trunkMaterial=woodMaterial(RING);
   let trunkMesh=null, upper=null, axe=null, ghost=null, worker=null, mesh=null, x=null, offset=null;
   let built=null, state="idle", aim=null, active=false, chips=[], fallen=null, pulling=null, need=0, last=null;
-  let deepest=0, blows=0;
+  let deepest=0, blows=0, engine=null;
 
   const value=id=>Number(el(id).value);
   const axeSettings=()=>({mass:value("fell-mass"),speed:value("fell-speed"),angle:value("fell-angle"),
@@ -72,6 +72,9 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     if(m.type==="mesh") setMesh(m);
     else if(m.type==="ready") ready(m);
     else if(m.type==="frame") {if(state==="running") {x=m.x; last=m; draw(m.x,m); readings(m);}}
+    else if(m.type==="chips") {for(const c of m.chips) chips.push(chipBody(c));}
+    else if(m.type==="engine") {engine=m.gpu?"fellGpu":"fellCpu"; labels();}
+    else if(m.type==="lost") newTree();
     else if(m.type==="done") done(m);
     else if(m.type==="held") {need=m.need; status("held");}
     else if(m.type==="after") after(m);
@@ -201,7 +204,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     x=m.x;
     for(const c of m.chips) chips.push(chipBody(c));
     set("fell-lost",num(m.lost.mass*1e3,0)+" g");
-    if(m.chips.length) set("fell-result-text",el("fell-result-text").textContent+" · "+t("fellResultChips",{n:m.chips.length,g:num(m.chips.reduce((a,c)=>a+c.mass,0)*1e3,0)}));
+    if(m.fallen.length) set("fell-result-text",el("fell-result-text").textContent+" · "+t("fellResultChips",{n:m.fallen.length,g:num(m.fallen.reduce((a,w)=>a+w,0)*1e3,0)}));
     deepest=m.notch;
     set("fell-notch",num(deepest*1e3,0)+" mm");
     if(axe) axe.visible=false;
@@ -249,7 +252,9 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     m.position.set(...c.center);
     root.add(m);
     const spin=[(Math.random()-.5)*20,(Math.random()-.5)*20,(Math.random()-.5)*20];
-    return {mesh:m,v:c.velocity.slice(),spin,low:Math.min(...Array.from({length:n},(_,i)=>local[3*i+2])),rest:false};
+    // Single cells can leave at tens of m/s: shown slower to stay visible.
+    const fast=Math.max(1,Math.hypot(...c.velocity)/4);
+    return {mesh:m,v:c.velocity.map(v=>v/fast),spin,low:Math.min(...Array.from({length:n},(_,i)=>local[3*i+2])),rest:false};
   }
   function chipTick(dt) {
     for(const c of chips) {
@@ -381,6 +386,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     out("fell-pull",num(value("fell-pull"),0)+" N");
     const m=value("fell-mass"), v=value("fell-speed");
     set("fell-kinetic",t("axeKinetic",{j:num(.5*m*v*v,0)}));
+    set("fell-engine",engine?t(engine):"");
     set("fell-aim",aim?t("fellAim",{cm:num(aim.z*100,0),side:t(aim.side<0?"fellLeft":"fellRight")}):t("fellAimNone"));
   }
   function wire() {

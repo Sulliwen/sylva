@@ -221,7 +221,8 @@ export class Trunk extends Log {
   }
   // Pieces held by no clamped node fall away: chips. Their cells leave the
   // model; volume and mass are counted as lost.
-  chips() {
+  // keep(cells): true for a loose piece that stays in the model for now.
+  chips(keep=null) {
     this.components();
     const part=this.part, held=new Set(), groups=new Map();
     for(let e=0;e<this.cellCount;e++) {
@@ -232,7 +233,7 @@ export class Trunk extends Log {
     }
     const out=[], rho=this.options.wood.density;
     for(const [k,cells] of groups) {
-      if(held.has(k)) continue;
+      if(held.has(k) || keep?.(cells)) continue;
       let vol=0;
       const c=[0,0,0], v=[0,0,0];
       for(const e of cells) {

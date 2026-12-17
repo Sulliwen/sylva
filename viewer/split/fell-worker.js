@@ -5,26 +5,47 @@
 //   {type:"pull", force}            try to pull the planted axe out
 //   {type:"stop"}
 // Messages out: "mesh", "frame", "done" (end of the blow), "after"
-// (axe out: chips that fell, section check), "held" (pull too weak).
+// (axe out: chips that fell, section check), "held" (pull too weak),
+// "chips" (pieces thrown off during the blow), "engine" (gpu or cpu),
+// "lost" (the graphics card failed: the tree has to be rebuilt).
+// Blows run on the graphics card through WebGPU (gpu.js); without it they
+// run here in double precision, about thirty times slower.
 import {corner} from "./log.js";
 import {Trunk} from "./fell.js";
+import {openGpu,GpuTrunk} from "./gpu.js";
 
+let gpu, card=null, flown=[];
 let trunk=null, token=0, surfaceKey="", fell=null;
 const FRAME=2.5e-5;          // simulated seconds between frames
 const LIMIT=.012;            // longest blow
 
 self.onmessage=e=>{
   const m=e.data;
+  const fail=mine=>err=>{
+    if(mine!==token) return;
+    if(!card) throw err;
+    // Device lost or out of memory: the next tree uses the processor.
+    console.warn(err); card=null; gpu=null; token++;
+    self.postMessage({type:"lost"});
+  };
   if(m.type==="build") build(m);
-  else if(m.type==="chop") chop(m);
-  else if(m.type==="pull") pull(m);
+  else if(m.type==="chop") chop(m).catch(fail(token));
+  else if(m.type==="pull") pull(m)?.catch(fail(token));
   else if(m.type==="stop") token++;
 };
 
-function build(m) {
-  token++;
+async function build(m) {
+  const mine=++token;
+  if(gpu===undefined) {
+    try {gpu=await openGpu();} catch(err) {console.warn(err); gpu=null;}
+    if(mine!==token) return;
+  }
   trunk=new Trunk({radius:m.radius,level:m.level,tree:m.tree});
   trunk.evaluate(0); trunk.updateKinetic(); trunk.referenceEnergy=trunk.total();
+  // A blow still in flight owns the previous card: it frees it on leaving.
+  if(card && !card.busy) card.destroy();
+  card=gpu?new GpuTrunk(gpu,trunk):null;
+  self.postMessage({type:"engine",gpu:!!card});
   surfaceKey=""; fell=null;
   postMesh();
   self.postMessage({type:"ready",cells:trunk.cellCount,nodes:trunk.nodes,planes:trunk.planes(),
@@ -91,6 +112,8 @@ async function chop(m) {
   const mine=++token;
   if(trunk.tool) trunk.removeTool();
   trunk.chop(m.axe,m.z,m.side);
+  flown=[];
+  if(card) return chopOnCard(mine);
   const start=trunk.time, t=trunk.tool;
   let next=start, peak=0, last=performance.now(), still=null, clamp=0, deepest=0, state="limit";
   postFrame();
@@ -120,7 +143,39 @@ async function chop(m) {
   const need=trunk.pullForce();
   if(state==="limit") state=need>0?"stuck":"released";
   self.postMessage({type:"done",state,peak,deepest,need,...readings()});
-  if(state==="released") {trunk.removeTool(); after(mine,0);}
+  if(state==="released") {trunk.removeTool(); await after(mine,0);}
+}
+
+async function chopOnCard(mine) {
+  const c=card, t=trunk.tool, own=trunk;
+  let deepest=0, peak=0, full=readings();
+  postFrame();
+  c.busy=true;
+  // The energies come back with the full state, at each change of the mesh;
+  // the position and the head at every reading.
+  const now=()=>({...full,time:own.time-t.start,nose:t.nose.slice(),side:t.side,vz:t.vz,
+    force:own.stats.toolForce,clamp:c.grip,depth:own.depth()});
+  const state=await c.blow({alive:()=>mine===token,
+    frame:whole=>{
+      if(mine!==token) return;
+      if(whole) full=readings();
+      deepest=Math.max(deepest,own.depth()); peak=Math.max(peak,own.stats.toolForce);
+      postMesh();
+      const x=Float32Array.from(own.x.subarray(0,3*own.nodes));
+      self.postMessage({type:"frame",x,...now()},[x.buffer]);
+    },
+    chips:list=>{
+      if(mine!==token) return;
+      const shapes=list.map(chipShape); flown.push(...shapes);
+      self.postMessage({type:"chips",chips:shapes});
+    }}).finally(()=>{c.busy=false; if(mine!==token) c.destroy();});
+  if(mine!==token) return;
+  let need=0;
+  // Contact list for the pull, as the processor computes it.
+  if(state!=="released") {trunk.evaluate(0); trunk.updateKinetic(); need=trunk.pullForce();}
+  const end=state==="limit"?(need>0?"stuck":"released"):state;
+  self.postMessage({type:"done",state:end,peak:Math.max(peak,t.peak),deepest,need,...now()});
+  if(end==="released") {trunk.removeTool(); await after(mine,0);}
 }
 
 function pull(m) {
@@ -128,19 +183,22 @@ function pull(m) {
   const need=trunk.pullForce();
   if(m.force<need) {self.postMessage({type:"held",need}); return;}
   trunk.extract();
-  after(token,need);
+  return after(token,need);
 }
 
 // Axe out: loose pieces fall, the wood comes to rest, the section is
 // checked against the tree's weight and lean.
-function after(mine,force) {
+async function after(mine,force) {
   const chips=trunk.chips().map(c=>chipShape(c));
-  trunk.relax(800,1e-3);
+  if(card) {
+    const c=card; c.busy=true;
+    await c.relax().finally(()=>{c.busy=false; if(mine!==token) c.destroy();});
+  } else trunk.relax(800,1e-3);
   if(mine!==token) return;
   postMesh();
   const x=Float32Array.from(trunk.x.subarray(0,3*trunk.nodes));
   const section=trunk.section(fallSide());
-  self.postMessage({type:"after",force,chips,x,section,lost:trunk.lost,blows:trunk.blows,notch:trunk.notch(),...readings()},[x.buffer]);
+  self.postMessage({type:"after",force,chips,fallen:[...flown,...chips].map(c=>c.mass),x,section,lost:trunk.lost,blows:trunk.blows,notch:trunk.notch(),...readings()},[x.buffer]);
 }
 // The tree falls toward the deeper notch.
 function fallSide() {

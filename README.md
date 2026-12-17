@@ -64,7 +64,7 @@ Le calcul reprend la loi orthotrope du moteur C++ : écrouissage en écrasement,
 
 ## Abattage : couper un tronc
 
-Le bouton **Abattage** ouvre le pied d’un épicéa vert. Le calcul porte sur 50 cm de tronc encastré en haut et en bas ; le reste de l’arbre n’est qu’affiché. Survoler le tronc entre 18 et 32 cm de haut place la lame, en vert, sur un plan horizontal, par pas de 10 mm. **Frapper** lance le coup à cet endroit, du côté visé. Le coup est calculé en arrière-plan et s’affiche au ralenti.
+Le bouton **Abattage** ouvre le pied d’un épicéa vert. Le calcul porte sur 50 cm de tronc encastré en haut et en bas ; le reste de l’arbre n’est qu’affiché. Le curseur devient une hache là où un clic frappe ; ailleurs, une main indique que glisser tourne la vue. Survoler le tronc entre 18 et 32 cm de haut place la lame, en transparence, sur un plan horizontal, par pas de 10 mm. **Frapper** lance le coup à cet endroit, du côté visé. Le coup est calculé en arrière-plan et s’affiche au ralenti.
 
 | Réglage | Plage | Défaut |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ Aucune mesure publiée ne donne la vitesse d’une hache d’abattage. 9,6 m/s e
 
 Après chaque coup, si la hache reste **plantée**, maintenir **Retirer la hache** applique une force croissante jusqu’à la traction maximale. Le bois détaché de la souche et du tronc tombe en copeaux, retirés du calcul ; leur énergie est comptée dans « matière enlevée ». Le bois revient ensuite au repos. Le bandeau indique la profondeur de la dernière coupe, celle de l’entaille, la masse enlevée et la part de la charnière sollicitée. Quand le moment du poids de l’arbre dépasse la capacité plastique de la section restante, l’arbre tombe en pivotant sur la charnière.
 
-Un coup demande de 1,5 à 3 min sur un processeur courant, le retour au repos 10 à 20 s de plus. Abattre un arbre demande des centaines de coups : le bac à sable sert à étudier quelques coups, pas à abattre l’arbre entier. Voir [la validation de l’abattage](docs/validation.md#abattage) pour le modèle, les résultats et les limites.
+Avec WebGPU (Chrome ou Edge à jour), le coup est calculé sur la carte graphique et s’affiche au ralenti pendant le calcul : 4 à 10 s par coup sur une GTX 1060, retour au repos compris. Sans WebGPU, le calcul se fait sur le processeur, en 1 à 3 min par coup. La ligne sous la vue indique lequel des deux est utilisé. Abattre un arbre demande des centaines de coups : le bac à sable sert surtout à étudier une entaille. Voir [la validation de l’abattage](docs/validation.md#abattage) pour le modèle, les résultats et les limites.
 
 La démo [Arbres](demos/arbres/index.html) propose le marteau et la hache. Sa hache utilise une loi d’énergie ajustée sur ces calculs, en temps réel.
 
