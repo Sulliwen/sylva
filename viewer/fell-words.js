@@ -22,7 +22,7 @@ export const words={
     fellBlows:"Coups", fellPeak:"Effort maximal", fellNeed:"Effort pour retirer",
     fellEnOther:"Viscosité, repos",
     fellLevel0:"Rapide", fellLevel1:"Fine (lent)",
-    fellHelp:"Viser l’écorce entre 18 et 32 cm du sol · Clic pour frapper · Molette pour zoomer",
+    fellHelp:"Viser l’écorce entre 18 et 32 cm du sol · Clic pour frapper · Glisser pour tourner · Molette pour zoomer",
     fellFoot:"Continuum orthotrope de bois vert, coupe cohésive en travers des fibres, contact acier-bois avec frottement · Rupture de la charnière en section plastique",
     fellCanvas:"Simulation 3D d’un arbre abattu à la hache"
   },
@@ -48,7 +48,7 @@ export const words={
     fellBlows:"Blows", fellPeak:"Peak force", fellNeed:"Force to pull out",
     fellEnOther:"Viscosity, rest",
     fellLevel0:"Fast", fellLevel1:"Fine (slow)",
-    fellHelp:"Aim at the bark 18 to 32 cm above ground · Click to strike · Wheel to zoom",
+    fellHelp:"Aim at the bark 18 to 32 cm above ground · Click to strike · Drag to turn the view · Wheel to zoom",
     fellFoot:"Orthotropic green-wood continuum, cohesive cut across the grain, steel–wood contact with friction · Hinge failure as a plastic section",
     fellCanvas:"3D simulation of a tree felled with an axe"
   },
@@ -74,7 +74,7 @@ export const words={
     fellBlows:"砍击次数", fellPeak:"最大力", fellNeed:"拔出所需力",
     fellEnOther:"黏性、静置",
     fellLevel0:"快速", fellLevel1:"精细（慢）",
-    fellHelp:"瞄准离地 18 至 32 cm 的树皮 · 点击砍击 · 滚轮缩放",
+    fellHelp:"瞄准离地 18 至 32 cm 的树皮 · 点击砍击 · 拖动旋转视角 · 滚轮缩放",
     fellFoot:"正交各向异性生材连续体、横纹内聚切割、带摩擦的钢木接触 · 铰链按塑性截面破坏",
     fellCanvas:"用斧头伐树的三维模拟"
   }

@@ -18,7 +18,7 @@ export const words={
     axeEnergy:"Où va l’énergie du coup", axeEnCrack:"Fissuration", axeEnCrush:"Écrasement", axeEnFriction:"Frottement",
     axeEnPieces:"Mouvement du bois", axeEnElastic:"Élastique", axeEnAxe:"Restant dans la hache", axeEnOther:"Viscosité, billot",
     axeResidual:"Écart du bilan",
-    axeHelp:"Viser le dessus de la bûche · Clic pour frapper · Molette pour zoomer",
+    axeHelp:"Viser le dessus de la bûche · Clic pour frapper · Glisser pour tourner · Molette pour zoomer",
     axeFoot:"Continuum orthotrope, fissures cohésives, front par fermeture virtuelle (VCCT) · Chute en corps rigides",
     axeCanvas:"Simulation 3D d’une bûche fendue à la hache"
   },
@@ -40,7 +40,7 @@ export const words={
     axeEnergy:"Where the blow’s energy goes", axeEnCrack:"Cracking", axeEnCrush:"Crushing", axeEnFriction:"Friction",
     axeEnPieces:"Wood motion", axeEnElastic:"Elastic", axeEnAxe:"Left in the axe", axeEnOther:"Viscosity, block",
     axeResidual:"Balance error",
-    axeHelp:"Aim at the top of the log · Click to strike · Wheel to zoom",
+    axeHelp:"Aim at the top of the log · Click to strike · Drag to turn the view · Wheel to zoom",
     axeFoot:"Orthotropic continuum, cohesive cracks, virtual crack closure front (VCCT) · Rigid-body fall",
     axeCanvas:"3D simulation of a log split with an axe"
   },
@@ -62,7 +62,7 @@ export const words={
     axeEnergy:"打击能量的去向", axeEnCrack:"开裂", axeEnCrush:"压溃", axeEnFriction:"摩擦",
     axeEnPieces:"木块运动", axeEnElastic:"弹性", axeEnAxe:"斧头剩余", axeEnOther:"黏性、木墩",
     axeResidual:"能量平衡误差",
-    axeHelp:"瞄准木段顶面 · 点击劈砍 · 滚轮缩放",
+    axeHelp:"瞄准木段顶面 · 点击劈砍 · 拖动旋转视角 · 滚轮缩放",
     axeFoot:"正交各向异性连续体、黏聚裂纹、虚拟裂纹闭合（VCCT）裂尖 · 刚体下落",
     axeCanvas:"斧头劈开木段的三维模拟"
   }

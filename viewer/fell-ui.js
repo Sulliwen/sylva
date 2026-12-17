@@ -3,6 +3,7 @@
 // splitting mode, here across the grain of green wood); the axe is pulled
 // out with the force the clamped cheeks require; chips fall; the tree
 // goes over when its weakest section gives way.
+import {strikeCursor} from "./strike-cursor.js";
 import * as T from "three";
 import workerCode from "./dist/fell-worker.txt";
 import {t,num,languages} from "./i18n.js";
@@ -147,7 +148,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   }
   function placeGhost() {
     if(!ghost) return;
-    ghost.visible=active && state==="ready" && !!aim;
+    ghost.visible=active && state==="ready" && !!aim && !cursor.away();
     if(aim) {
       const R=built?built.radius:value("fell-diameter")/200;
       ghost.matrix.copy(frame(aim.side)).setPosition(aim.side*(R+.05),0,aim.z);
@@ -348,12 +349,17 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     for(const p of built.planes) if(Math.abs(p-pz)<Math.abs(z-pz)) z=p;
     return {z,side:px<0?-1:1};
   }
-  let down=null;
-  canvas.addEventListener("pointerdown",e=>{if(active && e.button===0) down=[e.clientX,e.clientY];});
+  const cursor=strikeCursor(canvas,e=>{
+    if(!active || state==="fallen") return "";
+    const p=barkPoint(e);
+    return !p?"":state!=="ready"?"busy":p.side<0?"axe-right":"axe-left";
+  });
+  let down=false;
+  canvas.addEventListener("pointerdown",e=>{if(active && e.button===0) down=true;});
   canvas.addEventListener("pointerup",e=>{
     if(!active || e.button!==0 || !down) return;
-    const moved=Math.hypot(e.clientX-down[0],e.clientY-down[1]); down=null;
-    if(moved>5 || state!=="ready") return;
+    down=false;
+    if(cursor.moved() || state!=="ready") return;
     const p=barkPoint(e);
     if(p) {aim=p; chop();}
   });
@@ -405,11 +411,12 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     placeGhost();
   }
   function hide() {
-    if(active) controls.maxDistance=13;
+    if(active) {controls.maxDistance=13; cursor.clear();}
     active=root.visible=false; pulling=null; set("clock","");
   }
   function tick(dt) {
     if(!active) return;
+    if(cursor.update()) placeGhost();
     pullTick(dt); chipTick(dt); fallTick(dt);
   }
   function relabel() {

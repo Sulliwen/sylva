@@ -1,6 +1,7 @@
 // Axe mode: splitting a log on a chopping block. The blow is computed by
 // split/worker.js (orthotropic continuum, cohesive cracks, VCCT front, axe
 // contact with friction); the pieces then fall as rigid bodies.
+import {strikeCursor} from "./strike-cursor.js";
 import * as T from "three";
 import workerCode from "./dist/split-worker.txt";
 import {t,num,languages} from "./i18n.js";
@@ -344,12 +345,14 @@ export function axeMode(scene,camera,controls,canvas,redraw) {
     el("axe-aim").value=Math.round(Math.abs(aim)/R*100);
     el("axe-aim").oninput(null,true);
   }
-  let down=null;
-  canvas.addEventListener("pointerdown",e=>{if(active && e.button===0) down=[e.clientX,e.clientY];});
+  const cursor=strikeCursor(canvas,e=>
+    !active || topPoint(e)===null?"":running || falling?"busy":"axe-down");
+  let down=false;
+  canvas.addEventListener("pointerdown",e=>{if(active && e.button===0) down=true;});
   canvas.addEventListener("pointerup",e=>{
     if(!active || e.button!==0 || !down) return;
-    const moved=Math.hypot(e.clientX-down[0],e.clientY-down[1]); down=null;
-    if(moved>5 || running || falling) return;
+    down=false;
+    if(cursor.moved() || running || falling) return;
     const p=topPoint(e);
     if(p===null) return;
     if(fresh || outcome?.split) setAim(p);
@@ -412,9 +415,10 @@ export function axeMode(scene,camera,controls,canvas,redraw) {
     home();
     placeGhost();
   }
-  function hide() {active=root.visible=false; set("clock","");}
+  function hide() {if(active) cursor.clear(); active=root.visible=false; set("clock","");}
   function tick(dt) {
     if(!active) return;
+    cursor.update();
     fall(dt); play(dt);
   }
   function relabel() {
