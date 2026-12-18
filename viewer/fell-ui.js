@@ -1,14 +1,17 @@
 // Felling mode: chopping a standing trunk. Each blow is computed by
 // split/fell-worker.js (same continuum, cohesive cut and axe contact as the
 // splitting mode, here across the grain of green wood); the axe is pulled
-// out with the force the clamped cheeks require; chips fall; the tree
-// goes over when its weakest section gives way.
+// out with the force the clamped cheeks require; chips fall. The tree
+// above the cut is a beam on the hinge the blows leave (split/stem.js),
+// advanced every frame: it sways, leans further as the hinge weakens, and
+// goes over when the hinge gives way.
 import {strikeCursor} from "./strike-cursor.js";
 import * as T from "three";
 import workerCode from "./dist/fell-worker.txt";
 import {t,num,languages} from "./i18n.js";
 import {words} from "./fell-words.js";
 import {woodMaterial,axeModel} from "./axe.js";
+import {Stem} from "./split/stem.js";
 
 for(const code in words) Object.assign(languages[code].text,words[code]);
 
@@ -17,6 +20,10 @@ const set=(id,text)=>{el(id).textContent=text;};
 const GRAVITY=9.81;
 const RING=.0035;
 const REAL_TIME=2;             // index of the level in trunkLevels (fell.js)
+// Tilt of the trunk above the cut (rad, 3°) past which the hinge is taken
+// as broken: the fibres left have been stretched by several percent. From
+// there the tree is a rigid body turning about the edge of the stump.
+const GO=.05;
 
 // Axe frame for a horizontal blow from side s (-1: from -x): columns u
 // (normal to the blade, up), a (along the edge), b (back from the edge).
@@ -33,16 +40,28 @@ function upperTree(R,base,height) {
   const n=geo.attributes.position.count;
   geo.setAttribute("ref",geo.attributes.position.clone());
   geo.setAttribute("kind",new T.BufferAttribute(new Float32Array(n),1));
-  g.add(new T.Mesh(geo,woodMaterial(RING)));
+  const trunk=new T.Mesh(geo,woodMaterial(RING)), cones=[];
+  g.add(trunk);
   const green=new T.MeshStandardMaterial({color:0x2c4a32,roughness:.95,flatShading:true});
-  const crown=height*.62;
+  // The crown starts above the computed length, also on a very small tree.
+  const crown=Math.min(height*.62,length-.1), wide=.3*Math.min(1,height/6);
   for(let i=0;i<7;i++) {
-    const z=height-crown+i*crown/7, r=(1-i/7)*height*.17+.3;
+    const z=height-crown+i*crown/7, r=(1-i/7)*height*.17+wide;
     const cone=new T.Mesh(new T.ConeGeometry(r,crown/3.2,14,1),green);
     cone.rotation.x=Math.PI/2; cone.position.z=z+crown/6.4;
-    g.add(cone);
+    g.add(cone); cones.push({mesh:cone,z});
   }
+  g.matrixAutoUpdate=false;
+  g.userData={trunk,cones};
   return g;
+}
+// Under the leaning trunk: the collar that goes into the ground.
+function collar(R) {
+  const geo=new T.CylinderGeometry(R,R*1.08,.08,40,1,true);
+  geo.rotateX(Math.PI/2); geo.translate(0,0,-.04);
+  geo.setAttribute("ref",geo.attributes.position.clone());
+  geo.setAttribute("kind",new T.BufferAttribute(new Float32Array(geo.attributes.position.count),1));
+  return new T.Mesh(geo,woodMaterial(RING));
 }
 
 export function fellMode(scene,camera,controls,canvas,redraw) {
@@ -53,8 +72,19 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   const ground=new T.Mesh(new T.CircleGeometry(40,64),new T.MeshStandardMaterial({color:0x5f6f4c,roughness:1}));
   ground.position.z=-.001;
   root.add(ground);
+  // The tree leans toward -x: everything that belongs to it is drawn in its
+  // own frame, turned about the foot.
+  const tree=new T.Group();
+  root.add(tree);
   const trunkMaterial=woodMaterial(RING);
-  let trunkMesh=null, upper=null, axe=null, mark=null, worker=null, mesh=null, x=null, offset=null;
+  let trunkMesh=null, upper=null, foot=null, axe=null, mark=null, worker=null, mesh=null, x=null, offset=null;
+  // stem: the tree above the cut (split/stem.js); hinge: what the last blow
+  // left of the section; pose: rotation of the tree above the hinge.
+  let stem=null, hinge=null, lively=false, struck=null, told=0;
+  const pose={matrix:new T.Matrix4(),z:0,tilt:[0,0],drawn:[0,0],on:false};
+  // Working the handle while pulling: level 0 to 1, pull: share of the
+  // force needed.
+  const rock={time:0,level:0,pull:0};
   let built=null, state="idle", aim=null, active=false, chips=[], fallen=null, pulling=null, need=0, last=null;
   let deepest=0, blows=0, engine=null;
   // stroke: axe being swung; rebound: axe leaving the wood; record: last
@@ -82,6 +112,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   function receive(m) {
     // While the axe is swung, what the blow does waits for the impact.
     if(m.type==="progress") return load(m.value,m.live);
+    if(fallen && ["frame","chips","done","held","after"].includes(m.type)) return;
     if(stroke && ["mesh","frame","chips","done","after"].includes(m.type)) {
       stroke.items.push(m);
       stroke.over||=m.type==="done";
@@ -103,13 +134,19 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
 
   function ready(m) {
     built={...treeSettings(),zone:m.zone,height:m.height,planes:m.planes,offsets:m.offsets};
-    if(upper) root.remove(upper);
+    tree.rotation.set(0,-built.tree.lean*Math.PI/180,0); tree.updateMatrix();
+    if(upper) tree.remove(upper,foot);
     upper=upperTree(built.radius,built.height,built.tree.height);
-    root.add(upper);
+    foot=collar(built.radius);
+    tree.add(upper,foot);
+    stem=new Stem({radius:built.radius,height:built.tree.height,base:m.height,cut:(m.zone[0]+m.zone[1])/2,
+      lean:built.tree.lean,...m.stem});
+    hinge=m.hinge; stem.setHinge(hinge);
+    setPose(0,0); bendUpper(); lively=true;
     state="ready"; deepest=0; blows=0;
-    showSection(m.section);
+    showSway(true);
     set("fell-blows","0"); set("fell-notch","0 mm"); set("fell-lost","0 g");
-    set("fell-result-text",t("fellResultNone")); el("fell-result").dataset.state="";
+    set("fell-result-text",t(stem.slender?"fellSlender":"fellResultNone")); el("fell-result").dataset.state="";
     status("ready");
     placeAim();
   }
@@ -142,14 +179,18 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   }
   function draw(positions,frameData) {
     if(!mesh) return;
-    if(!trunkMesh) {trunkMesh=new T.Mesh(mesh.geometry,trunkMaterial); root.add(trunkMesh);}
+    if(!trunkMesh) {trunkMesh=new T.Mesh(mesh.geometry,trunkMaterial); tree.add(trunkMesh);}
     if(trunkMesh.geometry!==mesh.geometry) trunkMesh.geometry=mesh.geometry;
     const pos=mesh.geometry.attributes.position.array, q=mesh.quads, off=mesh.offset;
-    const tilt=fallen?fallen.transform:null;
+    // Above the hinge the wood turns with the tree.
+    const e=pose.on?pose.matrix.elements:null;
     for(let i=0;i<q.length;i++) {
       const n=q[i];
       let a=positions[3*n]+off[3*n], b=positions[3*n+1]+off[3*n+1], c=positions[3*n+2]+off[3*n+2];
-      if(tilt && mesh.X[3*n+2]>fallen.z) [a,b,c]=tilt(a,b,c);
+      if(e && mesh.X[3*n+2]>pose.z) {
+        const u=a, v=b, w=c;
+        a=e[0]*u+e[4]*v+e[8]*w+e[12]; b=e[1]*u+e[5]*v+e[9]*w+e[13]; c=e[2]*u+e[6]*v+e[10]*w+e[14];
+      }
       pos[3*i]=a; pos[3*i+1]=b; pos[3*i+2]=c;
     }
     mesh.geometry.attributes.position.needsUpdate=true;
@@ -163,18 +204,18 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     redraw();
   }
   function makeAxe() {
-    if(axe) root.remove(axe);
-    axe=axeModel(axeSettings()); axe.matrixAutoUpdate=false; axe.visible=false; root.add(axe);
+    if(axe) tree.remove(axe);
+    axe=axeModel(axeSettings()); axe.matrixAutoUpdate=false; axe.visible=false; tree.add(axe);
     placeAim();
   }
   // Line on the bark where the blade will land, and the axe held ready.
   function placeAim() {
     const R=built?built.radius:value("fell-diameter")/200, y=aim?.y||0;
     if(!mark || mark.userData.R!==R || mark.userData.y!==y) {
-      if(mark) root.remove(mark);
+      if(mark) tree.remove(mark);
       const end=v=>Math.asin(Math.max(-1,Math.min(1,v/R))), from=end(y-.045), to=end(y+.045);
       mark=new T.Mesh(new T.TorusGeometry(R+.001,.0011,6,32,to-from),new T.MeshBasicMaterial({color:0x2fd1a8}));
-      mark.userData={R,y,from,to}; root.add(mark);
+      mark.userData={R,y,from,to}; tree.add(mark);
     }
     mark.visible=active && state==="ready" && !replay && !!aim && !cursor.away();
     if(aim) {mark.position.z=aim.z; mark.rotation.z=aim.side<0?Math.PI-mark.userData.to:mark.userData.from;}
@@ -230,7 +271,30 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     axe.matrix.copy(frame(side)).setPosition(...nose);
     if(back) axe.matrix.multiply(new T.Matrix4().makeTranslation(0,ARM,GRIP))
       .multiply(new T.Matrix4().makeRotationX(-back)).multiply(new T.Matrix4().makeTranslation(0,-ARM,-GRIP));
+    else if(state==="planted") {
+      if(rock.level>0) {
+        // The handle is worked to and fro in the plane of the blade (about
+        // the middle of the bit in the wood), a little up and down, while
+        // the head starts to give.
+        const a=rock.level*(.02+.055*rock.pull), mid=Math.max(.005,Math.min(.05,last?.depth||0))/2;
+        const to=a*Math.sin(2*Math.PI*2.7*rock.time), up=.35*a*Math.sin(2*Math.PI*4.3*rock.time+1);
+        axe.matrix.multiply(new T.Matrix4().makeTranslation(0,0,mid+.002*rock.level*rock.pull**2))
+          .multiply(new T.Matrix4().makeRotationX(to)).multiply(new T.Matrix4().makeRotationZ(up))
+          .multiply(new T.Matrix4().makeTranslation(0,0,-mid));
+      }
+      // Planted above the hinge, the axe goes with the tree.
+      if(pose.on && nose[2]>pose.z) axe.matrix.premultiply(pose.matrix);
+    }
     axe.matrixWorldNeedsUpdate=true;
+  }
+  // The handle is worked as long as the pull lasts, and comes back to rest.
+  function rockTick(dt) {
+    if(!pulling && !rock.level) return;
+    rock.level+=((pulling?1:0)-rock.level)*(1-Math.exp(-dt/.1));
+    if(!pulling && rock.level<.01) rock.level=0;
+    rock.time+=dt;
+    if(pulling) rock.pull=Math.min(1,pulling.force/Math.max(1,need));
+    if(state==="planted" && last?.nose && axe && !replay) {poseAxe(last.nose,last.side,0); redraw();}
   }
   function strokeTick(dt) {
     if(rebound) {
@@ -329,7 +393,8 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   function newTree() {
     worker.postMessage({type:"stop"});
     state="building"; fallen=null; pulling=null; stroke=rebound=record=replay=rest=asked=null; tail=false; el("fell-replay").disabled=true; load(null); chips.forEach(c=>root.remove(c.mesh)); chips=[];
-    if(trunkMesh) {root.remove(trunkMesh); trunkMesh=null;}
+    stem=null; rock.level=0; setPose(0,0);
+    if(trunkMesh) {tree.remove(trunkMesh); trunkMesh=null;}
     x=null; mesh=null; last=null;
     worker.postMessage({type:"build",...treeSettings()});
     status("building");
@@ -341,6 +406,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   function chop() {
     if(state!=="ready" || !aim || replay) return;
     state="running"; rebound=null;
+    struck={mass:value("fell-mass"),speed:value("fell-speed")};
     makeAxe();
     if(ahead()) {
       stroke={items:[],over:false,told:false,time:0,drop:null,top:.65*BACK,from:REST,speed:value("fell-speed"),side:aim.side,nose:bark(aim)};
@@ -351,6 +417,13 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   }
   function done(m) {
     blows++;
+    // The tree receives what the head has lost of its momentum, at the
+    // height of the blow, and stands on what the blow leaves.
+    if(stem && m.hinge) {
+      hinge=m.hinge; stem.setHinge(hinge);
+      if(m.state!=="missed" && m.nose && struck) stem.push(m.nose[2],[-m.side*struck.mass*(struck.speed+m.vz),0]);
+      lively=true;
+    }
     el("fell-replay").disabled=!record;
     set("fell-blows",String(blows));
     set("fell-peak",num(m.peak/1000,1)+" kN");
@@ -379,17 +452,71 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     if(m.fallen.length) set("fell-result-text",el("fell-result-text").textContent+" · "+t("fellResultChips",{n:m.fallen.length,g:num(m.fallen.reduce((a,w)=>a+w,0)*1e3,0)}));
     deepest=m.notch;
     set("fell-notch",num(deepest*1e3,0)+" mm");
+    if(stem) {hinge=m.hinge; stem.setHinge(hinge); lively=true;}
     draw(x,null);
-    showSection(m.section);
-    if(m.section.falls) startFall(m.section);
-    else {state="ready"; status("ready");}
+    state="ready"; status("ready");
     const next=asked; asked=null;
     if(next && state==="ready") {aim=next; labels(); chop(); return;}
     placeAim();
   }
-  function showSection(s) {
-    set("fell-hold",num(Math.min(999,s.ratio*100),s.ratio<.1?1:0)+" %");
-    el("fell-hold").dataset.warn=s.ratio>.6?"1":"";
+  // Where the tree stands: rotation of everything above the hinge, by the
+  // slope (tx, ty) of the trunk there, about "about" (the middle of the
+  // wood left, while it holds).
+  function setPose(tx,ty,about=hinge?.pivot||[0,0,0]) {
+    const angle=Math.hypot(tx,ty), [px,py,pz]=about;
+    pose.tilt=[tx,ty]; pose.z=pz; pose.on=angle>1e-9;
+    if(!pose.on) pose.matrix.identity();
+    else pose.matrix.makeTranslation(px,py,pz)
+      .multiply(new T.Matrix4().makeRotationAxis(new T.Vector3(-ty/angle,tx/angle,0),angle))
+      .multiply(new T.Matrix4().makeTranslation(-px,-py,-pz));
+    if(upper) {upper.matrix.copy(pose.matrix); upper.matrixWorldNeedsUpdate=true;}
+  }
+  // Bending of the stem above the computed length, on top of that rotation
+  // (keep: share of it left, once the tree has gone).
+  function bendUpper(keep=1) {
+    const {trunk,cones}=upper.userData, base=built.height, b=stem.at(base);
+    const bend=z=>{
+      const w=stem.at(z), d=z-base;
+      return [(w[0]-b[0]-b[2]*d)*keep,(w[1]-b[1]-b[3]*d)*keep,(w[2]-b[2])*keep,(w[3]-b[3])*keep];
+    };
+    const ref=trunk.geometry.attributes.ref.array, pos=trunk.geometry.attributes.position.array;
+    let z=NaN, e=null;
+    for(let i=0;i<ref.length;i+=3) {
+      if(ref[i+2]!==z) {z=ref[i+2]; e=bend(z);}
+      // Sections stay square to the stem.
+      pos[i]=ref[i]+e[0]; pos[i+1]=ref[i+1]+e[1]; pos[i+2]=z-e[2]*ref[i]-e[3]*ref[i+1];
+    }
+    trunk.geometry.attributes.position.needsUpdate=true;
+    for(const c of cones) {const e=bend(c.z); c.mesh.position.x=e[0]; c.mesh.position.y=e[1];}
+  }
+  // The tree, every frame: it answers each blow and what each blow leaves
+  // of the hinge, and goes over once the hinge has given way.
+  function swayTick(dt) {
+    if(!stem || fallen || !upper) return;
+    const moving=stem.step(Math.min(dt,.05));
+    if(!moving && !lively) return;
+    lively=moving;
+    const b=stem.at(built.height);
+    bendUpper();
+    setPose(b[2],b[3]);
+    // The computed trunk is drawn again when its tilt has changed by more
+    // than a thousandth of a degree.
+    if((Math.hypot(b[2]-pose.drawn[0],b[3]-pose.drawn[1])>2e-5 || !moving) && x && !replay) {
+      pose.drawn=[b[2],b[3]];
+      draw(x,["running","planted"].includes(state)?last:null);
+    }
+    showSway(!moving);
+    redraw();
+    if(Math.hypot(b[2],b[3])>=GO) startFall();
+  }
+  function showSway(now=false) {
+    const time=performance.now();
+    if(!now && time-told<100) return;
+    told=time;
+    const w=stem.at(built.tree.height), d=Math.hypot(w[0],w[1]), load=stem.load();
+    set("fell-sway",d<.0995?num(d*1e3,d<.00995?2:1)+" mm":num(d,2)+" m");
+    set("fell-hold",num(Math.min(999,load*100),load<.1?1:0)+" %");
+    el("fell-hold").dataset.warn=load>.6?"1":"";
   }
 
   // Pull: the force grows while the button is held.
@@ -422,11 +549,14 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     geo.setAttribute("kind",new T.BufferAttribute(new Float32Array(n).fill(3),1));
     geo.setIndex(index); geo.computeVertexNormals();
     const m=new T.Mesh(geo,trunkMaterial);
-    m.position.set(...c.center);
+    // From the frame of the leaning tree to the ground's.
+    m.position.set(...c.center).applyMatrix4(tree.matrix);
+    m.quaternion.copy(tree.quaternion);
+    const v=new T.Vector3(...c.velocity).applyQuaternion(tree.quaternion);
     root.add(m);
     const spin=[(Math.random()-.5)*20,(Math.random()-.5)*20,(Math.random()-.5)*20];
     // Drag of the air on a tumbling block (drag coefficient 1).
-    return {mesh:m,v:[...c.velocity],drag:.6*c.volume**(2/3)/c.mass,spin,low:Math.min(...Array.from({length:n},(_,i)=>local[3*i+2])),rest:false};
+    return {mesh:m,v:[v.x,v.y,v.z],drag:.6*c.volume**(2/3)/c.mass,spin,low:Math.min(...Array.from({length:n},(_,i)=>local[3*i+2])),rest:false};
   }
   function chipTick(dt) {
     for(const c of chips) {
@@ -441,36 +571,46 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     if(chips.some(c=>!c.rest)) redraw();
   }
 
-  // The tree goes over: rigid rotation about the hinge, driven by its
-  // weight (centre of mass at 0.35 of the height, moment of inertia of a
-  // tapered pole about its foot, about 0.2 m H²).
-  function startFall(s) {
-    // A tree standing straight would stay balanced on its hinge: it starts
-    // a third of a degree off.
-    const H=built.tree.height, lean=Math.max(.005,built.tree.lean*Math.PI/180);
-    fallen={z:s.z,hinge:s.hinge,side:s.fall,angle:0,rate:0,lean,H,transform:null,time:0};
-    state="fallen"; rebound=null; load(null);
+  // The tree goes over: rigid rotation about the edge of the wood left on
+  // the side it goes, driven by its weight (centre of mass at 0.35 of the
+  // height, moment of inertia of a tapered pole about its foot, about
+  // 0.2 m H²). It starts from the tilt and the speed the hinge gave way at.
+  function edge(d) {
+    let far=hinge.pivot[0]*d[0]+hinge.pivot[1]*d[1];
+    for(const [fx,fy] of hinge.faces) far=Math.max(far,fx*d[0]+fy*d[1]);
+    return far;
+  }
+  function startFall() {
+    const b=stem.at(built.height), v=stem.rate(built.height), angle=Math.hypot(b[2],b[3]), d=[b[2]/angle,b[3]/angle];
+    fallen={z:hinge.pivot[2],d,edge:edge(d),angle,rate:Math.max(0,v[2]*d[0]+v[3]*d[1]),
+      lean:built.tree.lean*Math.PI/180,H:built.tree.height,time:0,over:false};
+    worker.postMessage({type:"stop"});
+    state="fallen"; stroke=rebound=pulling=asked=null; tail=false; load(null);
     el("fell-result").dataset.state="split";
     set("fell-result-text",t("fellResultFall",{n:blows,g:num(0,0)}));
+    set("fell-hold","–"); el("fell-hold").dataset.warn=""; set("fell-sway","–");
     status("fallen");
   }
   function fallTick(dt) {
-    if(!fallen || fallen.angle>=Math.PI/2-.02) return;
-    const f=fallen, h=.35*f.H, I=.2*f.H*f.H;
+    if(!fallen || fallen.over) return;
+    const f=fallen, h=.35*f.H, I=.2*f.H*f.H, cl=Math.cos(f.lean), sl=Math.sin(f.lean);
     let left=Math.min(dt,.05);
-    while(left>0) {
-      const s=Math.min(left,1/240);
-      f.rate+=GRAVITY*h/I*Math.sin(f.angle+f.lean)*s;
-      f.angle=Math.min(Math.PI/2-.02,f.angle+f.rate*s);
+    while(left>0 && !f.over) {
+      const s=Math.min(left,1/240), c=Math.cos(f.angle), sn=Math.sin(f.angle);
+      // Lever of the weight about the edge: the centre of mass, off the
+      // vertical by the lean (toward -x) and the angle, less the way from
+      // the axis to the edge.
+      f.rate+=GRAVITY/I*(h*(sn*cl-f.d[0]*c*sl)-f.edge*c)*s;
+      f.angle+=f.rate*s;
       left-=s; f.time+=s;
+      // Pushed back upright: it goes the other way, about the other edge.
+      if(f.angle<0) {f.angle=0; f.rate=0; f.d=[-f.d[0],-f.d[1]]; f.edge=edge(f.d);}
+      // Down: the trunk lies on the ground.
+      f.over=c*cl+f.d[0]*sn*sl<.02;
     }
-    const c=Math.cos(f.angle), sn=Math.sin(f.angle), x0=f.hinge, z0=f.z, d=f.side;
-    f.transform=(a,b,z)=>{const rx=a-x0, rz=z-z0; return [x0+rx*c+d*rz*sn,b,z0-d*rx*sn+rz*c];};
-    if(upper) {
-      upper.position.set(0,0,0); upper.rotation.set(0,0,0);
-      const m=new T.Matrix4().makeTranslation(x0,0,z0).multiply(new T.Matrix4().makeRotationY(d*f.angle)).multiply(new T.Matrix4().makeTranslation(-x0,0,-z0));
-      upper.matrixAutoUpdate=false; upper.matrix.copy(m); upper.matrixWorldNeedsUpdate=true;
-    }
+    setPose(f.d[0]*f.angle,f.d[1]*f.angle,[f.d[0]*f.edge,f.d[1]*f.edge,f.z]);
+    // What the stem was bent by dies out.
+    bendUpper(Math.exp(-3*f.time));
     draw(x,null);
     // Back the camera off to keep the tree in view.
     const want=Math.min(f.H*1.1,2+f.angle*f.H*.9);
@@ -516,9 +656,10 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     const rect=canvas.getBoundingClientRect();
     ndc.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);
     ray.setFromCamera(ndc,camera);
-    const o=ray.ray.origin, d=ray.ray.direction;
-    // three (X,Y,Z) to engine (X,-Z,Y).
-    const ox=o.x, oy=-o.z, oz=o.y, dx=d.x, dy=-d.z, dz=d.y, R=built.radius;
+    const o=ray.ray.origin, d=ray.ray.direction, lean=built.tree.lean*Math.PI/180, cl=Math.cos(lean), sl=Math.sin(lean);
+    // three (X,Y,Z) to engine (X,-Z,Y), then to the frame of the tree,
+    // which leans toward -x.
+    const ox=o.x*cl+o.y*sl, oy=-o.z, oz=o.y*cl-o.x*sl, dx=d.x*cl+d.y*sl, dy=-d.z, dz=d.y*cl-d.x*sl, R=built.radius;
     const A=dx*dx+dy*dy, B=2*(ox*dx+oy*dy), C=ox*ox+oy*oy-R*R, D=B*B-4*A*C;
     if(A<1e-12 || D<0) return null;
     const s=(-B-Math.sqrt(D))/(2*A);
@@ -634,7 +775,8 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   function tick(dt) {
     if(!active) return;
     if(cursor.update()) placeAim();
-    pullTick(dt); strokeTick(dt); replayTick(dt); chipTick(replay?Math.min(dt,.05)*replay.rate:dt); fallTick(dt);
+    pullTick(dt); rockTick(dt); strokeTick(dt); replayTick(dt); chipTick(replay?Math.min(dt,.05)*replay.rate:dt);
+    swayTick(dt); fallTick(dt);
   }
   function relabel() {
     labels();

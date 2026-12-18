@@ -121,8 +121,11 @@ async function build(m,mine) {
   self.postMessage({type:"engine",gpu:!!card});
   surfaceKey="";
   postMesh();
+  // What the tree above is made of, for its sway (stem.js).
+  const T=trunk.tree;
   self.postMessage({type:"ready",cells:trunk.cellCount,nodes:trunk.nodes,planes:trunk.planes(),offsets:trunk.offsets(),
-    zone:trunk.zone,height:trunk.options.length,section:trunk.section(m.fall??-1)});
+    zone:trunk.zone,height:trunk.options.length,section:trunk.section(),hinge:trunk.hinge(),
+    stem:{young:trunk.options.wood.young[1],form:T.form,density:T.density,centre:T.centre}});
 }
 
 // Surface quads: outer faces, faces bared by eroded cells, and the faces of
@@ -261,6 +264,8 @@ let unsound=false;
 async function finish(mine,done) {
   unsound=Math.abs(done.error)>8;
   if(done.state==="released") {trunk.removeTool(); shed();}
+  // What the blow leaves to hold the tree, known before the wood settles.
+  done.hinge=trunk.hinge();
   post(done);
   if(done.state==="released") await after(mine,0);
 }
@@ -281,25 +286,17 @@ function pull(m,mine) {
   return after(mine,need);
 }
 
-// Axe out: loose pieces fall, the wood comes to rest, the section is
-// checked against the tree's weight and lean.
+// Axe out: loose pieces fall, the wood comes to rest, and what is left of
+// the section is measured: the hinge the tree stands on (the tree leans
+// toward -x).
 async function after(mine,force) {
   if(card) await card.relax(800,.972,q=>{if(mine===token) progress(.85+.15*q);});
   else trunk.relax(800,1e-3);
   if(mine!==token) return;
   postMesh();
   const x=Float32Array.from(trunk.x.subarray(0,3*trunk.nodes));
-  const section=trunk.section(fallSide());
-  post({type:"after",force,fallen:flown.map(c=>c.mass),x,section,lost:trunk.lost,blows:trunk.blows,notch:trunk.notch(),...readings()},[x.buffer]);
-}
-// The tree falls toward the deeper notch.
-function fallSide() {
-  let left=0, right=0;
-  for(const f of trunk.faces) if(f.axis===2 && (f.crack>=0 || trunk.eroded[f.a] || trunk.eroded[f.b])) {
-    const x=trunk.center[3*f.a];
-    if(x<0) left+=f.area; else right+=f.area;
-  }
-  return right>left?1:-1;
+  post({type:"after",force,fallen:flown.map(c=>c.mass),x,section:trunk.section(),hinge:trunk.hinge(),
+    lost:trunk.lost,blows:trunk.blows,notch:trunk.notch(),...readings()},[x.buffer]);
 }
 
 // A chip for display: its outer faces with their corner positions, mass,

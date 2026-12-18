@@ -91,6 +91,42 @@ function grow(list,bound,fine,growth,ceiling) {
   return list;
 }
 
+// Plastic moment about the trunk axis of a section that also carries the
+// weight W: compression sc on the fall side of the neutral axis, tension st
+// beyond. list: [position toward the fall, area], from the fall side.
+// null when the section is crushed under W.
+function plastic(list,W,sc,st) {
+  let area=0, comp=0;
+  for(const [,a] of list) area+=a;
+  for(let i=0;i<=list.length;i++) {
+    const N=sc*comp-st*(area-comp);
+    if(N>=W) {
+      // Neutral axis inside element i-1: split it for N=W exactly.
+      const [s,a]=list[i-1], need=(W+st*area)/(sc+st)-(comp-a);
+      let Mp=0;
+      for(let j=0;j<i-1;j++) Mp+=sc*list[j][1]*list[j][0];
+      Mp+=sc*need*s-st*(a-need)*s;
+      for(let j=i;j<list.length;j++) Mp-=st*list[j][1]*list[j][0];
+      return Mp;
+    }
+    if(i<list.length) comp+=list[i][1];
+  }
+  return null;
+}
+// Area, centroid and second moments about it of faces [x, y, area, hx, hy].
+function moments(rows) {
+  let A=0, cx=0, cy=0, Ix=0, Iy=0;
+  for(const [x,y,a] of rows) {A+=a; cx+=a*x; cy+=a*y;}
+  if(A>0) {cx/=A; cy/=A;}
+  for(const [x,y,a,hx,hy] of rows) {Ix+=a*((x-cx)**2+hx*hx/12); Iy+=a*((y-cy)**2+hy*hy/12);}
+  return {area:A,centre:[cx,cy],I:[Ix,Iy]};
+}
+// Length over which a notch weakens the trunk beyond its own height, in
+// depths of the remaining wood: the stress needs that length to spread
+// back over the whole section (fitted on the finite elements, see
+// docs/validation.md).
+const SPREAD=2;
+
 export class Trunk extends Log {
   // radius, height (segment), cut: [low, high] fine zone of the cut,
   // level.
@@ -317,8 +353,29 @@ export class Trunk extends Log {
     for(const f of this.faces) if(f.axis===2 && g[3*f.a+2]===0) A+=f.area;
     return Math.PI*this.options.radius**2/A;
   }
+  // Wood left on each horizontal plane of the cut zone: faces [x, y, area,
+  // hx, hy], carrying in proportion to their remaining cohesion.
+  // uncut: the planes as they were.
+  remaining(uncut=false) {
+    const g=this.cgrid, planes=new Map(), whole=this.quick?this.roundness():1;
+    for(const f of this.faces) {
+      if(f.axis!==2) continue;
+      const z=this.grid.z[g[3*f.a+2]+1];
+      if(z<this.zone[0]-1e-9 || z>this.zone[1]+1e-9) continue;
+      let keep=1;
+      if(!uncut) {
+        if(this.eroded[f.a] || this.eroded[f.b]) continue;
+        if(f.crack>=0) keep=1-this.crackDamage(this.cracks[f.crack]);
+        if(keep<=0) continue;
+      }
+      if(!planes.has(z)) planes.set(z,[]);
+      const h=this.geo[f.a].h;
+      planes.get(z).push([this.center[3*f.a],this.center[3*f.a+1],f.area*keep*whole,h[0],h[1]]);
+    }
+    return planes;
+  }
   // Weakest horizontal section in the cut zone against the tree's weight
-  // and lean. Faces carry in proportion to their remaining cohesion.
+  // and lean, at rest (the tree in motion: hinge() and stem.js).
   // fall: direction the tree leans (-1 toward -x, +1 toward +x).
   section(fall=-1) {
     const T=this.tree, w=this.options.wood, R=this.options.radius;
@@ -326,37 +383,13 @@ export class Trunk extends Log {
     const mass=T.density*T.form*Math.PI*R*R*T.height;
     const W=mass*GRAVITY, e=T.centre*T.height*Math.sin(T.lean*Math.PI/180);
     const M=W*e;
-    const g=this.cgrid, planes=new Map(), whole=this.quick?this.roundness():1;
-    for(const f of this.faces) {
-      if(f.axis!==2 || this.eroded[f.a] || this.eroded[f.b]) continue;
-      const z=this.grid.z[g[3*f.a+2]+1];
-      if(z<this.zone[0]-1e-9 || z>this.zone[1]+1e-9) continue;
-      const keep=f.crack<0?1:1-this.crackDamage(this.cracks[f.crack]);
-      if(keep<=0) continue;
-      if(!planes.has(z)) planes.set(z,[]);
-      // Position along the fall direction (compression side positive).
-      planes.get(z).push([fall*this.center[3*f.a],f.area*keep*whole]);
-    }
+    const planes=this.remaining();
     let worst=null;
     for(const z of this.planes()) {
-      const list=(planes.get(z)||[]).sort((a,b)=>b[0]-a[0]);
+      // Position along the fall direction (compression side positive).
+      const list=(planes.get(z)||[]).map(r=>[fall*r[0],r[2]]).sort((a,b)=>b[0]-a[0]);
       let area=0; for(const [,a] of list) area+=a;
-      // Fully plastic: compression sc on the fall side of the neutral axis,
-      // tension st beyond. Find the axis where the axial force equals W.
-      let comp=0, best=null;
-      for(let i=0;i<=list.length;i++) {
-        const N=sc*comp-st*(area-comp);
-        if(N>=W) {
-          // Neutral axis inside element i-1: split it for N=W exactly.
-          const [s,a]=list[i-1], need=(W+st*area)/(sc+st)-(comp-a);
-          let Mp=0;
-          for(let j=0;j<i-1;j++) Mp+=sc*list[j][1]*list[j][0];
-          Mp+=sc*need*s-st*(a-need)*s;
-          for(let j=i;j<list.length;j++) Mp-=st*list[j][1]*list[j][0];
-          best=Mp; break;
-        }
-        if(i<list.length) comp+=list[i][1];
-      }
+      const best=plastic(list,W,sc,st);
       const capacity=best===null?0:best;     // null: crushed under W
       // Nothing left to balance the weight (section crushed, or too far
       // behind the axis): the tree goes, even with no lean at all.
@@ -366,5 +399,52 @@ export class Trunk extends Log {
       if(!worst || ratio>worst.ratio) worst={z,area,capacity,ratio,hinge:edge};
     }
     return {weight:W,mass,moment:M,...worst,fall,falls:worst.ratio>=1};
+  }
+  // The cut as a hinge under the tree (stem.js), in the two vertical planes
+  // of bending (0: along x, the strike direction; 1: along y):
+  // stiffness (N.m/rad): each plane of the zone is a length of trunk with
+  //   the second moment of what is left of it; the weakest one counts over
+  //   SPREAD times its depth more. Infinity for an uncut trunk.
+  // rest (rad): rotation the weight gives the hinge on its own, the wood
+  //   left being off the axis of the tree (positive: centroid toward +).
+  // limit (N.m): plastic moments about the trunk axis against tipping
+  //   toward - and toward +, of the weakest plane for each.
+  // pivot: centroid of the plane with the least wood, and its faces.
+  hinge() {
+    const T=this.tree, w=this.options.wood, R=this.options.radius;
+    const sc=w.crush[1].yieldStress, st=w.tensile[1];
+    const W=T.density*T.form*Math.PI*R*R*T.height*GRAVITY, EI=w.young[1]*Math.PI*R**4/4;
+    const left=this.remaining(), all=this.remaining(true), gz=this.grid.z, full=Math.PI*R*R;
+    const flex=[0,0], turn=[0,0], weak=[null,null], limit=[[Infinity,Infinity],[Infinity,Infinity]];
+    let least=null;
+    for(const z of this.planes()) {
+      const i=gz.findIndex(v=>Math.abs(v-z)<1e-9), dz=(gz[i+1]-gz[i-1])/2;
+      const rows=left.get(z)||[], now=moments(rows), ref=moments(all.get(z));
+      const area=now.area/ref.area;
+      if(!least || area<least.area) least={z,area,centre:now.centre,rows};
+      for(const k of [0,1]) {
+        for(const s of [0,1]) {
+          const list=rows.map(r=>[(s?1:-1)*r[k],r[2]]).sort((a,b)=>b[0]-a[0]);
+          limit[k][s]=Math.min(limit[k][s],plastic(list,W,sc,st)??-Infinity);
+        }
+        // Second moment left, as a share of the uncut plane's.
+        const share=now.I[k]/ref.I[k], c=now.centre[k];
+        if(!(share>1e-9)) {flex[k]=Infinity; continue;}
+        flex[k]+=dz*(1/share-1)/EI; turn[k]+=dz*W*c/(share*EI);
+        if(!weak[k] || share<weak[k].share) weak[k]={share,c,depth:R*Math.sqrt(3*share/area)};
+      }
+    }
+    for(const k of [0,1]) if(weak[k] && flex[k]<Infinity) {
+      const {share,c,depth}=weak[k];
+      flex[k]+=SPREAD*depth*(1/share-1)/EI;
+      if(share<1-1e-9) turn[k]+=SPREAD*depth*W*c/(share*EI);
+    }
+    return {weight:W,
+      stiffness:flex.map(f=>f===Infinity?0:f>0?1/f:Infinity),
+      rest:turn.map((v,k)=>flex[k]===Infinity?0:v),
+      limit,
+      area:least.area,
+      pivot:[...least.centre,least.z],
+      faces:least.rows.map(r=>[r[0],r[1]])};
   }
 }

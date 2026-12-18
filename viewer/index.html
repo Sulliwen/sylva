@@ -91,7 +91,7 @@ body[data-mode="fell"] .screen{background:linear-gradient(#a9c3cf,#d9e3dc 55%,#c
 #fell-result{min-height:76px;padding:9px 11px;margin:4px 0 12px;background:#eef2f1;border-radius:8px;font-size:13px;font-weight:600;color:#40514f}
 #fell-result[data-state=split]{background:#e3f4ec;color:#12684f}#fell-result[data-state=stuck]{background:#fff0dd;color:#883a13}
 #fell-kinetic{font-size:12px;color:#17594c;margin:-4px 0 12px;font-weight:600}#fell-aim{font-size:12px;color:var(--muted);margin:0 0 10px}
-#fell-info{display:grid;grid-template-columns:repeat(4,1fr);margin-top:14px}#fell-info div{padding:0 1.65vw;border-right:1px solid var(--border);font-size:13px;color:var(--muted)}#fell-info div:last-child{border:0}#fell-info strong{display:block;font-size:22px;color:var(--ink,#1d2b2a);margin-top:3px;font-variant-numeric:tabular-nums}
+#fell-info{display:grid;grid-template-columns:repeat(5,1fr);margin-top:14px}#fell-info div{padding:0 1.65vw;border-right:1px solid var(--border);font-size:13px;color:var(--muted)}#fell-info div:last-child{border:0}#fell-info strong{display:block;font-size:22px;color:var(--ink,#1d2b2a);margin-top:3px;font-variant-numeric:tabular-nums}
 #fell-load{position:fixed;left:0;right:0;bottom:0;height:26px;z-index:20;background:#10252aee;pointer-events:none}#fell-load[hidden]{display:none!important}
 #fell-load i{position:absolute;left:0;top:0;bottom:0;width:0;background:#147565;transition:width .2s linear}#fell-load[data-over="1"] i{background:#1f9d78}
 #fell-load span{position:absolute;inset:0;text-align:center;font:600 12px/26px inherit;font-size:12px;line-height:26px;color:#fff;font-variant-numeric:tabular-nums}
@@ -296,7 +296,7 @@ body[data-mode="live"] #title{font-size:19px}
 <section>
 <div class="eyebrow" data-i18n="fellTree">Arbre</div>
 <label><span data-i18n="fellDiameter">Diamètre du tronc</span> <output></output><input type="range" id="fell-diameter" min="12" max="26" step="1" value="18"></label>
-<label><span data-i18n="fellHeight">Hauteur de l’arbre</span> <output></output><input type="range" id="fell-height" min="6" max="25" step="1" value="14"></label>
+<label><span data-i18n="fellHeight">Hauteur de l’arbre</span> <output></output><input type="range" id="fell-height" min="1" max="30" step="1" value="14"></label>
 <label><span data-i18n="fellLean">Inclinaison</span> <output></output><input type="range" id="fell-lean" min="0" max="10" step="0.5" value="3"></label>
 <p class="note" data-i18n="fellLeanNote"></p>
 <label><span data-i18n="axeLevel">Précision du maillage</span><select id="fell-level"><option value="2" data-i18n="fellLevel2">Temps réel</option><option value="0" selected data-i18n="fellLevel0">Rapide</option><option value="1" data-i18n="fellLevel1">Fine (lent)</option></select></label>
@@ -371,6 +371,7 @@ body[data-mode="live"] #title{font-size:19px}
 <div><span data-i18n="fellDepth">Pénétration du coup</span><strong id="fell-depth">–</strong></div>
 <div><span data-i18n="fellNotch">Profondeur d’entaille</span><strong id="fell-notch">–</strong></div>
 <div><span data-i18n="fellLost">Bois enlevé</span><strong id="fell-lost">–</strong></div>
+<div><span data-i18n="fellSway">Déplacement du sommet</span><strong id="fell-sway">–</strong></div>
 <div><span data-i18n="fellHold">Charge de la charnière</span><strong id="fell-hold">–</strong></div>
 </section>
 <div class="foot fell"><span data-i18n="fellBlows">Coups</span> : <span id="fell-blows">0</span> · <span id="fell-engine"></span> · <span data-i18n="fellFoot"></span></div>

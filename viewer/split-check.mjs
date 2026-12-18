@@ -8,6 +8,7 @@ import {Geometry,integrate} from "./split/hex8.js";
 import {element,prepare,flatten,STATE} from "./split/kernel.js";
 import {Log,axeDefaults} from "./split/log.js";
 import {Trunk,fellingAxe} from "./split/fell.js";
+import {Stem} from "./split/stem.js";
 
 const full=process.argv.includes("--full");
 const line=(...a)=>console.log(...a);
@@ -148,6 +149,86 @@ if(full) {
   const core=left(0,(x,y)=>Math.hypot(x,y)<.03);
   assert(core.capacity>0 && !core.falls, "a straight tree must stand on a core at its axis");
   line("felling, fall of the tree: cut through or off balance, with or without lean");
+}
+// The tree above the cut (stem.js): the beam against known solutions, the
+// hinge a notch leaves against the finite elements, and the tree on it.
+{
+  const E=9.5e9, rho=750;
+  // Uniform pole without weight: first frequency of a cantilever.
+  const pole=new Stem({radius:.09,height:14,young:E,form:1,centre:.5,density:rho,gravity:0,elements:24});
+  const exact=1.8751**2/(2*Math.PI)*Math.sqrt(E*.09**2/4/(rho*14**4));
+  assert(Math.abs(pole.first/exact-1)<1e-3, `cantilever frequency ${pole.first} against ${exact}`);
+  // Uniform column under its own weight: it buckles at q L³ = 7.837 EI
+  // (Greenhill 1881).
+  const r=.02, Hc=(7.837*E*r*r/4/(rho*9.81))**(1/3);
+  const stands=k=>!new Stem({radius:r,height:Hc*k,young:E,form:1,centre:.5,density:rho,elements:30,base:Hc*k/28,cut:Hc*k/56}).slender;
+  assert(stands(.98) && !stands(1.02), "a column must buckle under its own weight at Greenhill's height");
+  line(`tree as a beam: cantilever at ${pole.first.toFixed(4)} Hz (exact ${exact.toFixed(4)}), buckling under its own weight at Greenhill's height`);
+
+  // One layer of cells removed, but for the cells "keep" leaves.
+  const R=.09, notched=(lean,keep)=>{
+    const T=new Trunk({level:2,radius:R,tree:{height:14,lean}}), g=T.cgrid, k=T.grid.z.indexOf(T.snap(.25));
+    if(keep) for(let e=0;e<T.cellCount;e++) if(g[3*e+2]===k && !keep(T.center[3*e],T.center[3*e+1])) T.erode(e);
+    T.dt=T.stableStep();
+    return T;
+  };
+  const whole=notched(3,null), half=notched(3,x=>x>.03);
+  const h0=whole.hinge(), h1=half.hinge();
+  assert(h0.stiffness.every(v=>v===Infinity) && Math.abs(h0.limit[0][0]/whole.section(-1).capacity-1)<1e-9, "an uncut trunk must be a rigid hinge with the capacity of its section");
+  assert(h1.rest[0]>0 && Math.abs(h1.rest[1])<1e-9 && h1.stiffness[0]<h1.stiffness[1], "wood left on the +x side: softer along x, the weight turns it toward -x");
+  // The same notch in the finite elements: the top clamp turned about the
+  // wood left, the moment read once at rest.
+  const turned=(T,cx,zh)=>{
+    const H=T.options.length, a=1e-3, top=i=>T.fixed[i] && T.X[3*i+2]>H/2;
+    for(let i=0;i<T.nodes;i++) if(top(i)) {T.x[3*i]=T.X[3*i]+a*(T.X[3*i+2]-zh); T.x[3*i+2]=T.X[3*i+2]-a*(T.X[3*i]-cx);}
+    T.evaluate(0); T.updateKinetic(); T.referenceEnergy=T.total();
+    let M=0;
+    for(let pass=0, prev=NaN;pass<20;pass++) {
+      T.relax(1500,1e-9); T.evaluate(0);
+      M=0;
+      for(let i=0;i<T.nodes;i++) if(top(i)) M+=(T.x[3*i]-cx)*T.f[3*i+2]-(T.x[3*i+2]-zh)*T.f[3*i];
+      if(Math.abs(M-prev)<1e-3*Math.abs(M)) break;
+      prev=M;
+    }
+    return M/a;
+  };
+  const [cx,,zh]=h1.pivot, k0=turned(whole,cx,zh), k1=turned(half,cx,zh), fe=1/(1/k1-1/k0);
+  assert(Math.abs(h1.stiffness[0]/fe-1)<.15, `hinge stiffness ${h1.stiffness[0]} against ${fe} in the finite elements`);
+  line(`hinge of a notch leaving 32 % of the section: ${(h1.stiffness[0]/1e3).toFixed(0)} kN.m/rad, ${(fe/1e3).toFixed(0)} in the finite elements`);
+
+  // The tree on its hinge: true once it has gone over.
+  const tree=(lean,h)=>{const s=new Stem({radius:R,height:14,lean}); s.setHinge(h); return s;};
+  const tilt=s=>s.at(.5)[2];
+  const goes=(s,seconds=40)=>{
+    for(let t=0;t<seconds;t+=1/60) {if(!s.step(1/60)) break; if(Math.abs(tilt(s))>.05) return true;}
+    return false;
+  };
+  // A soft hinge under the lean: the tilt of a rigid tree is M / (k - what
+  // the weight adds per radian); the bending of the stem adds a little.
+  const soft=tree(3,{stiffness:[40e3,Infinity],rest:[0,0],limit:[[Infinity,Infinity],[Infinity,Infinity]]});
+  assert(!goes(soft,120), "a tree on an elastic hinge stiffer than its weight must stand");
+  const rigid=-soft.leanMoment/(40e3-soft.tipping);
+  assert(tilt(soft)/rigid>1 && tilt(soft)/rigid<1.1, `tilt ${tilt(soft)} on a soft hinge against ${rigid} for a rigid tree`);
+  assert(goes(tree(3,{stiffness:[.9*soft.tipping,Infinity],rest:[0,0],limit:[[Infinity,Infinity],[Infinity,Infinity]]})), "a hinge softer than what the weight adds must let the tree go");
+  // An uncut tree answers a blow by a millimetre at its top, and stays.
+  const struck=tree(3,h0);
+  goes(struck);
+  const rest=struck.at(14)[0];
+  struck.push(.25,[20,0]);
+  let swing=0;
+  for(let t=0;t<5;t+=1/60) {struck.step(1/60); swing=Math.max(swing,Math.abs(struck.at(14)[0]-rest));}
+  assert(swing>1e-4 && swing<3e-3 && Math.abs(tilt(struck))<1e-4, `uncut tree: top moved by ${swing} m under a blow`);
+  // Notched from the side it leans to: it leans further, then goes.
+  const leaning=tree(3,h1);
+  assert(!goes(leaning) && tilt(leaning)<-1e-3 && tilt(leaning)>-.01, `a third of the section left: tilt ${tilt(leaning)}`);
+  assert(goes(tree(3,notched(3,x=>x>.06).hinge())), "a tenth of the section left must let a leaning tree go");
+  // Straight tree: it stands on a core at its axis, not on a strip behind it,
+  // nor on nothing.
+  assert(!goes(tree(0,notched(0,(x,y)=>Math.hypot(x,y)<.03).hinge())), "a straight tree must stand on a core at its axis");
+  const back=tree(0,notched(0,x=>x>.075).hinge());
+  assert(goes(back) && tilt(back)<0, "a straight tree on a strip behind its axis must go toward the notch");
+  assert(goes(tree(0,notched(0,()=>false).hinge())), "a tree cut right through must go");
+  line(`tree on its hinge: top moves ${(swing*1e3).toFixed(2)} mm under a blow when uncut, leans ${(-tilt(leaning)*180/Math.PI).toFixed(2)}° on a third of its section, goes on a tenth`);
 }
 
 line("split checks passed");
