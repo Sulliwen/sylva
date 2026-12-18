@@ -84,7 +84,7 @@ Avec WebGPU (Chrome ou Edge à jour), l’impact se joue à sa vitesse réelle. 
 
 Le niveau **Temps réel** utilise environ 1 500 cellules au lieu de 7 500. Un coup se calcule en 0,4 à 1 s : l’impact suit le clic de 0,6 à 0,7 s, la durée du geste, sans barre ni attente. Si le calcul n’est pas fini à l’impact, la hache s’enfonce au rythme du calcul. Les profondeurs restent proches du niveau Fine, mais les éclats sont plus gros et l’entaille perd environ deux fois trop de bois.
 
-Quand la hache reste plantée, maintenir le clic dessus (ou le bouton « Retirer la hache ») : la traction monte jusqu’à la libérer, puis on peut frapper de nouveau.
+Quand la hache reste plantée, maintenir le clic droit n’importe où dans la vue : la traction croît avec la durée de l’appui, de zéro à la traction maximale en 1,2 s, comme la charge du marteau dans le bac à sable. La hache sort dès que la traction atteint l’effort nécessaire ; relâcher plus tôt la laisse plantée. Maintenir le clic gauche sur la hache ou le bouton « Retirer la hache » fait de même. On peut ensuite frapper de nouveau.
 
 Sans WebGPU, le calcul se fait sur le processeur, en 1 à 3 min par coup, ou 7 à 15 s au niveau Temps réel, et la barre reste affichée. La ligne sous la vue indique lequel des deux est utilisé. Au niveau Temps réel, un tronc de 14 à 18 cm tombe en une vingtaine de coups répartis sur sa largeur. Voir [la validation de l’abattage](docs/validation.md#abattage) pour le modèle, les résultats et les limites.
 

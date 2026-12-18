@@ -9,7 +9,7 @@ export const words={
     fellSpeedNote:"Pas de mesure publiée pour l’abattage ; en fendage, 9,6 m/s en moyenne (Päivinen et Heinimaa, 2009). Un coup horizontal à deux mains est du même ordre.",
     fellAngleNote:"25° : tranchant d’abattage, fin, qui pénètre et se coince plus qu’une hache à fendre.",
     fellFrictionNote:"Le frottement acier-bois croît avec l’humidité (McKenzie et Karpovich, 1968) : 0,4 pour du bois vert est un ordre de grandeur.",
-    fellReady:"Prêt", fellBuilding:"Maillage du tronc…", fellPlanted:"Hache plantée · maintenir le clic dessus pour la retirer", fellReplay:"↶ Revoir au ralenti", fellLoadNext:"Calcul du prochain coup", fellLoadNow:"Calcul du coup", fellLoadReady:"Coup prêt · cliquer pour frapper", fellSwing:"La hache part…", fellWaiting:"La hache s’arme pendant le calcul…", fellSettling:"Le bois se remet en place…",
+    fellReady:"Prêt", fellBuilding:"Maillage du tronc…", fellPlanted:"Hache plantée · maintenir le clic droit pour la retirer", fellReplay:"↶ Revoir au ralenti", fellLoadNext:"Calcul du prochain coup", fellLoadNow:"Calcul du coup", fellLoadReady:"Coup prêt · cliquer pour frapper", fellSwing:"La hache part…", fellWaiting:"La hache s’arme pendant le calcul…", fellSettling:"Le bois se remet en place…",
     fellHeld:v=>"Trop coincée : il faut "+v.n+" N, augmenter la traction", fellPulling:v=>"Traction "+v.f+" N / "+v.n+" N", fellFallen:"L’arbre tombe",
     fellResultNone:"Aucun coup porté", fellResultMissed:"La hache passe dans l’entaille sans toucher le bois",
     fellResultPlanted:v=>"Plantée à "+v.mm+" mm : il faut "+v.n+" N pour la retirer",
@@ -25,7 +25,7 @@ export const words={
     fellLevel0:"Rapide", fellLevel1:"Fine (lent)", fellLevel2:"Temps réel",
     fellGpuQuick:"Calcul sur la carte graphique, en temps réel",
     fellCpuQuick:"Calcul sur le processeur, 7 à 15 s par coup : le temps réel demande WebGPU (Chrome ou Edge à jour)",
-    fellHelp:"Viser l’écorce entre 18 et 32 cm du sol · Clic pour frapper · Hache plantée : maintenir le clic dessus · Glisser pour tourner · Molette pour zoomer",
+    fellHelp:"Viser l’écorce entre 18 et 32 cm du sol · Clic pour frapper · Hache plantée : maintenir le clic droit · Glisser pour tourner · Molette pour zoomer",
     fellFoot:"Continuum orthotrope de bois vert, coupe cohésive en travers des fibres, contact acier-bois avec frottement · Rupture de la charnière en section plastique",
     fellCanvas:"Simulation 3D d’un arbre abattu à la hache"
   },
@@ -38,7 +38,7 @@ export const words={
     fellSpeedNote:"No published measurement for felling; for splitting, 9.6 m/s on average (Päivinen & Heinimaa, 2009). A two-handed horizontal stroke is of the same order.",
     fellAngleNote:"25°: thin felling bit, which bites and sticks more than a splitting axe.",
     fellFrictionNote:"Steel–wood friction rises with moisture (McKenzie & Karpovich, 1968): 0.4 for green wood is an order of magnitude.",
-    fellReady:"Ready", fellBuilding:"Meshing the trunk…", fellPlanted:"Axe planted · press and hold on it to pull it out", fellReplay:"↶ Slow motion", fellLoadNext:"Computing the next blow", fellLoadNow:"Computing the blow", fellLoadReady:"Blow ready · click to strike", fellSwing:"The axe swings…", fellWaiting:"The axe is drawn back while computing…", fellSettling:"The wood settles…",
+    fellReady:"Ready", fellBuilding:"Meshing the trunk…", fellPlanted:"Axe planted · hold the right button to pull it out", fellReplay:"↶ Slow motion", fellLoadNext:"Computing the next blow", fellLoadNow:"Computing the blow", fellLoadReady:"Blow ready · click to strike", fellSwing:"The axe swings…", fellWaiting:"The axe is drawn back while computing…", fellSettling:"The wood settles…",
     fellHeld:v=>"Stuck too hard: "+v.n+" N needed, raise the pull", fellPulling:v=>"Pull "+v.f+" N / "+v.n+" N", fellFallen:"The tree falls",
     fellResultNone:"No blow yet", fellResultMissed:"The axe goes through the notch without touching wood",
     fellResultPlanted:v=>"Planted at "+v.mm+" mm: "+v.n+" N needed to pull it out",
@@ -54,7 +54,7 @@ export const words={
     fellLevel0:"Fast", fellLevel1:"Fine (slow)", fellLevel2:"Real time",
     fellGpuQuick:"Computed on the graphics card, in real time",
     fellCpuQuick:"Computed on the processor, 7 to 15 s per blow: real time needs WebGPU (up-to-date Chrome or Edge)",
-    fellHelp:"Aim at the bark 18 to 32 cm above ground · Click to strike · Planted axe: press and hold on it · Drag to turn the view · Wheel to zoom",
+    fellHelp:"Aim at the bark 18 to 32 cm above ground · Click to strike · Planted axe: hold the right button · Drag to turn the view · Wheel to zoom",
     fellFoot:"Orthotropic green-wood continuum, cohesive cut across the grain, steel–wood contact with friction · Hinge failure as a plastic section",
     fellCanvas:"3D simulation of a tree felled with an axe"
   },
@@ -67,7 +67,7 @@ export const words={
     fellSpeedNote:"伐木尚无公开测量；劈柴平均 9.6 m/s（Päivinen 与 Heinimaa，2009）。双手水平挥砍与之同一量级。",
     fellAngleNote:"25°：薄刃伐木斧，比劈柴斧更易砍入也更易卡住。",
     fellFrictionNote:"钢木摩擦随含水率增加（McKenzie 与 Karpovich，1968）：生材取 0.4 为量级估计。",
-    fellReady:"就绪", fellBuilding:"正在划分树干网格…", fellPlanted:"斧头卡住 · 在斧头上按住鼠标拔出", fellReplay:"↶ 慢动作回放", fellLoadNext:"正在计算下一次砍击", fellLoadNow:"正在计算砍击", fellLoadReady:"砍击就绪 · 点击砍下", fellSwing:"挥斧…", fellWaiting:"计算期间蓄力…", fellSettling:"木材回弹中…",
+    fellReady:"就绪", fellBuilding:"正在划分树干网格…", fellPlanted:"斧头卡住 · 按住鼠标右键拔出", fellReplay:"↶ 慢动作回放", fellLoadNext:"正在计算下一次砍击", fellLoadNow:"正在计算砍击", fellLoadReady:"砍击就绪 · 点击砍下", fellSwing:"挥斧…", fellWaiting:"计算期间蓄力…", fellSettling:"木材回弹中…",
     fellHeld:v=>"卡得太紧：需要 "+v.n+" N，请增大拉力", fellPulling:v=>"拉力 "+v.f+" N / "+v.n+" N", fellFallen:"树倒下",
     fellResultNone:"尚未砍击", fellResultMissed:"斧头穿过切口，没有碰到木头",
     fellResultPlanted:v=>"卡入 "+v.mm+" mm：需 "+v.n+" N 才能拔出",
@@ -83,7 +83,7 @@ export const words={
     fellLevel0:"快速", fellLevel1:"精细（慢）", fellLevel2:"实时",
     fellGpuQuick:"由显卡实时计算",
     fellCpuQuick:"由处理器计算，每次砍击 7–15 秒：实时模式需要 WebGPU（新版 Chrome 或 Edge）",
-    fellHelp:"瞄准离地 18 至 32 cm 的树皮 · 点击砍击 · 斧头卡住时在其上按住 · 拖动旋转视角 · 滚轮缩放",
+    fellHelp:"瞄准离地 18 至 32 cm 的树皮 · 点击砍击 · 斧头卡住时按住鼠标右键 · 拖动旋转视角 · 滚轮缩放",
     fellFoot:"正交各向异性生材连续体、横纹内聚切割、带摩擦的钢木接触 · 铰链按塑性截面破坏",
     fellCanvas:"用斧头伐树的三维模拟"
   }

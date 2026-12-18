@@ -529,10 +529,11 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   }
   const cursor=strikeCursor(canvas,e=>{
     if(!active || state==="fallen") return "";
+    if(pulling) return "pull";
     const p=barkPoint(e);
     if(state==="planted" && !replay) return p || onAxe(e)?"pull":"";
     return !p?"":replay || state!=="ready" && !(quiet() && ["running","settling"].includes(state))?"busy":p.side<0?"axe-right":"axe-left";
-  });
+  },()=>controls.enabled);
   function onAxe(e) {
     if(!axe?.visible) return false;
     const rect=canvas.getBoundingClientRect();
@@ -540,16 +541,30 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     ray.setFromCamera(ndc,camera);
     return ray.intersectObject(axe,true).length>0;
   }
-  let down=false;
-  // Planted axe: pressing on it pulls, instead of turning the view.
+  let down=false, menu=false;
+  // Planted axe: holding the right button anywhere on the view, or pressing
+  // on the axe, pulls instead of moving the view. The force grows with the
+  // time the button is held (pullTick).
   canvas.addEventListener("pointerdown",e=>{
-    if(!active || e.button!==0) return;
-    if(state==="planted" && !replay && (barkPoint(e) || onAxe(e))) {controls.enabled=false; down=false; startPull(); return;}
-    down=true;
+    if(!active) return;
+    const grab=e.button===2 || e.button===0 && (barkPoint(e) || onAxe(e));
+    if(state==="planted" && !replay && grab) {
+      controls.enabled=false; down=false; menu=e.button===2;
+      canvas.setPointerCapture(e.pointerId);     // released outside the view: the pull still ends
+      startPull(); return;
+    }
+    if(e.button===0) down=true;
   },{capture:true});
   for(const n of ["pointerup","pointercancel"]) addEventListener(n,()=>{
     if(!active || controls.enabled) return;
     controls.enabled=true; stopPull();
+  });
+  // No browser menu on the view, nor where a right press that pulled ends
+  // (the menu opens on press or on release, depending on the system).
+  addEventListener("pointerdown",()=>{menu=false;},{capture:true});
+  addEventListener("contextmenu",e=>{
+    if(active && (menu || e.target===canvas)) e.preventDefault();
+    menu=false;
   });
   canvas.addEventListener("pointerup",e=>{
     if(!active || e.button!==0 || !down) return;
