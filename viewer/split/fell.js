@@ -358,7 +358,9 @@ export class Trunk extends Log {
         if(i<list.length) comp+=list[i][1];
       }
       const capacity=best===null?0:best;     // null: crushed under W
-      const ratio=M/Math.max(capacity,1e-9);
+      // Nothing left to balance the weight (section crushed, or too far
+      // behind the axis): the tree goes, even with no lean at all.
+      const ratio=capacity>0?M/capacity:Infinity;
       // Hinge: the edge of the remaining section on the fall side.
       const edge=list.length?fall*list[0][0]:0;
       if(!worst || ratio>worst.ratio) worst={z,area,capacity,ratio,hinge:edge};

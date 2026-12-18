@@ -133,5 +133,21 @@ if(full) {
   }
   line("felling, real time level: depths "+depth.map(d=>d.toFixed(1)).join(", ")+" mm, energy balanced");
 }
+// Fall of the tree: one layer of cells removed, but for the cells "keep"
+// leaves. Without lean, only the weight brings the tree down.
+{
+  const left=(lean,keep)=>{
+    const T=new Trunk({level:2,radius:.06,tree:{lean}}), g=T.cgrid, k=T.grid.z.indexOf(T.snap(.25));
+    for(let e=0;e<T.cellCount;e++) if(g[3*e+2]===k && !keep(T.center[3*e],T.center[3*e+1])) T.erode(e);
+    return T.section(-1);
+  };
+  for(const lean of [0,4]) assert(left(lean,()=>false).falls, `a trunk cut right through must fall (lean ${lean}°)`);
+  // Fall side -x: a single row of cells at the back cannot hold the weight
+  // applied at the axis.
+  assert(left(0,x=>x>.045).falls, "a strip behind the axis must let a straight tree go");
+  const core=left(0,(x,y)=>Math.hypot(x,y)<.03);
+  assert(core.capacity>0 && !core.falls, "a straight tree must stand on a core at its axis");
+  line("felling, fall of the tree: cut through or off balance, with or without lean");
+}
 
 line("split checks passed");

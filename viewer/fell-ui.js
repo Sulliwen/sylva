@@ -445,7 +445,9 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
   // weight (centre of mass at 0.35 of the height, moment of inertia of a
   // tapered pole about its foot, about 0.2 m H²).
   function startFall(s) {
-    const H=built.tree.height, lean=built.tree.lean*Math.PI/180;
+    // A tree standing straight would stay balanced on its hinge: it starts
+    // a third of a degree off.
+    const H=built.tree.height, lean=Math.max(.005,built.tree.lean*Math.PI/180);
     fallen={z:s.z,hinge:s.hinge,side:s.fall,angle:0,rate:0,lean,H,transform:null,time:0};
     state="fallen"; rebound=null; load(null);
     el("fell-result").dataset.state="split";
