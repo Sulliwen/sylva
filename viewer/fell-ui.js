@@ -445,7 +445,7 @@ export function fellMode(scene,camera,controls,canvas,redraw) {
     el("fell-replay").disabled=!record;
     set("fell-blows",String(blows));
     set("fell-peak",num(m.peak/1000,1)+" kN");
-    if(m.cost) set("fell-cost",m.cost.map(v=>num(v/1000,2)+" s").join(" · "));
+    if(m.cost) set("fell-cost",m.cost.map(v=>num(v/1000,2)+" s").join(" · ")+(m.steps?" · "+num(m.steps,0):""));
     energyRows(m);
     set("fell-depth",num(m.deepest*1e3,1)+" mm");
     if(m.state==="stuck") {

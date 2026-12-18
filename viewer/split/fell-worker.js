@@ -196,10 +196,10 @@ async function chop(m,mine) {
   }
   if(card) return chopOnCard(mine);
   const start=trunk.time, t=trunk.tool;
-  let next=start, peak=0, last=performance.now(), still=null, clamp=0, deepest=0, state="limit";
+  let next=start, peak=0, last=performance.now(), still=null, clamp=0, deepest=0, state="limit", steps=0;
   postFrame();
   while(mine===token) {
-    trunk.step();
+    trunk.step(); steps++;
     peak=Math.max(peak,trunk.stats.toolForce);
     if(trunk.time>=next) {
       next+=FRAME;
@@ -224,26 +224,28 @@ async function chop(m,mine) {
   postFrame();
   const need=trunk.pullForce();
   if(state==="limit") state=need>0?"stuck":"released";
-  await finish(mine,{type:"done",state,peak,deepest,need,...readings()});
+  await finish(mine,{type:"done",state,peak,deepest,need,steps,...readings()});
 }
 
 async function chopOnCard(mine) {
-  if(!card.roomy(trunk)) {card.destroy(); card=new GpuTrunk(gpu,trunk);}
   const c=card, t=trunk.tool, own=trunk;
   c.trunk=trunk;
   let deepest=0, peak=0, full=readings();
   const t0=-t.vz;
   postFrame();
-  // The energies come back with the full state, at each change of the mesh;
-  // the position and the head at every reading.
+  // The head comes back after each batch of steps; the whole trunk, with
+  // its energies, when the head has all but stopped and at the end.
   const now=()=>({...full,time:own.time-t.start,nose:t.nose.slice(),side:t.side,vz:t.vz,
     force:own.stats.toolForce,clamp:c.grip,depth:own.depth()});
-  const state=await c.blow({batch:own.quick?40:50,alive:()=>mine===token,
-    frame:whole=>{
+  const head=()=>{
+    deepest=Math.max(deepest,own.depth()); peak=Math.max(peak,own.stats.toolForce);
+    progress(advance(t,t0,c.grip,c.clampMax)); sunk(t,t0);
+  };
+  const state=await c.blow({alive:()=>mine===token,
+    status:()=>{if(mine===token) head();},
+    frame:()=>{
       if(mine!==token) return;
-      if(whole) full=readings();
-      deepest=Math.max(deepest,own.depth()); peak=Math.max(peak,own.stats.toolForce);
-      progress(advance(t,t0,c.grip,c.clampMax)); sunk(t,t0);
+      full=readings(); head();
       postMesh();
       const x=Float32Array.from(own.x.subarray(0,3*own.nodes));
       post({type:"frame",x,...now()},[x.buffer]);
@@ -258,7 +260,7 @@ async function chopOnCard(mine) {
   // Contact list for the pull, as the processor computes it.
   if(state!=="released") {trunk.evaluate(0); trunk.updateKinetic(); need=trunk.pullForce();}
   const end=state==="limit"?(need>0?"stuck":"released"):state;
-  await finish(mine,{type:"done",state:end,peak:Math.max(peak,t.peak),deepest,need,...now()});
+  await finish(mine,{type:"done",state:end,peak:Math.max(peak,t.peak),deepest,need,steps:c.stats.steps,...now()});
 }
 
 // End of the blow. Pieces left loose fall at once, before the wood settles.
@@ -268,7 +270,7 @@ let unsound=false, began=0, reached=0;
 function sunk(t,speed) {if(!reached && t.vz>-.05*speed) reached=performance.now()-began;}
 async function finish(mine,done) {
   // Time the blow took to compute, whenever it was computed: to the
-  // deepest point, and to its end.
+  // deepest point, and to its end (done.steps: its number of time steps).
   done.cost=[reached||performance.now()-began,performance.now()-began];
   unsound=Math.abs(done.error)>8;
   if(done.state==="released") {trunk.removeTool(); shed();}
@@ -301,6 +303,11 @@ async function after(mine,force) {
   if(card) await card.relax(800,.972,q=>{if(mine===token) progress(.85+.15*q);});
   else trunk.relax(800,1e-3);
   if(mine!==token) return;
+  // Chips that left while the wood settled.
+  if(card?.flown.length) {
+    const list=card.flown.splice(0).map(chipShape);
+    flown.push(...list); post({type:"chips",chips:list});
+  }
   postMesh();
   const x=Float32Array.from(trunk.x.subarray(0,3*trunk.nodes));
   post({type:"after",force,fallen:flown.map(c=>c.mass),x,section:trunk.section(),hinge:trunk.hinge(),
@@ -311,13 +318,17 @@ async function after(mine,force) {
 // centre, velocity and inertia for the rigid fall.
 function chipShape(c) {
   const set=new Set(c.cells), x=trunk.x, pos=[], g=trunk.cgrid, dims=trunk.dims;
-  for(const e of c.cells) for(let k=0;k<3;k++) for(const s of [0,1]) {
+  c.cells.forEach((e,i)=>{for(let k=0;k<3;k++) for(const s of [0,1]) {
     const at=[g[3*e],g[3*e+1],g[3*e+2]]; at[k]+=s?1:-1;
     const nb=at[k]>=0 && at[k]<dims[k]?trunk.cellAt[(at[2]*dims[1]+at[1])*dims[0]+at[0]]:-1;
     if(nb>=0 && set.has(nb)) continue;
     const loop=s?[0,1,3,2]:[0,2,3,1];
-    for(const p of loop) {const n=trunk.cn[8*e+corner(k,s,p)]; pos.push(x[3*n],x[3*n+1],x[3*n+2]);}
-  }
+    for(const p of loop) {
+      // Where the card left it (gpu.js), or where its nodes are.
+      const q=corner(k,s,p), o=24*i+3*q, n=trunk.cn[8*e+q];
+      if(c.corners) pos.push(c.corners[o],c.corners[o+1],c.corners[o+2]); else pos.push(x[3*n],x[3*n+1],x[3*n+2]);
+    }
+  }});
   const I=[0,0,0,0,0,0,0,0,0], m=c.mass/c.cells.length;
   for(const e of c.cells) {
     const r=[trunk.center[3*e]-c.center[0],trunk.center[3*e+1]-c.center[1],trunk.center[3*e+2]-c.center[2]];
