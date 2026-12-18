@@ -118,7 +118,7 @@ async function build(m,mine) {
   trunk.evaluate(0); trunk.updateKinetic(); trunk.referenceEnergy=trunk.total();
   card?.destroy();
   card=gpu?new GpuTrunk(gpu,trunk):null;
-  self.postMessage({type:"engine",gpu:!!card});
+  self.postMessage({type:"engine",gpu:!!card,card:gpu?.name||""});
   surfaceKey="";
   postMesh();
   // What the tree above is made of, for its sway (stem.js).
@@ -185,6 +185,7 @@ function postFrame() {
 }
 
 async function chop(m,mine) {
+  began=performance.now(); reached=0;
   if(trunk.tool) trunk.removeTool();
   flown=[];
   // Through a notch as wide as the head: no wood on its way.
@@ -202,6 +203,7 @@ async function chop(m,mine) {
     peak=Math.max(peak,trunk.stats.toolForce);
     if(trunk.time>=next) {
       next+=FRAME;
+      sunk(t,m.axe.speed);
       postFrame(); progress(advance(t,m.axe.speed,trunk.clamp(),clamp));
       if(performance.now()-last>30) {
         await new Promise(r=>setTimeout(r,0)); last=performance.now();
@@ -241,7 +243,7 @@ async function chopOnCard(mine) {
       if(mine!==token) return;
       if(whole) full=readings();
       deepest=Math.max(deepest,own.depth()); peak=Math.max(peak,own.stats.toolForce);
-      progress(advance(t,t0,c.grip,c.clampMax));
+      progress(advance(t,t0,c.grip,c.clampMax)); sunk(t,t0);
       postMesh();
       const x=Float32Array.from(own.x.subarray(0,3*own.nodes));
       post({type:"frame",x,...now()},[x.buffer]);
@@ -260,8 +262,14 @@ async function chopOnCard(mine) {
 }
 
 // End of the blow. Pieces left loose fall at once, before the wood settles.
-let unsound=false;
+let unsound=false, began=0, reached=0;
+// The head has all but stopped: its way in is computed (fell-ui.js shows the
+// impact from there on).
+function sunk(t,speed) {if(!reached && t.vz>-.05*speed) reached=performance.now()-began;}
 async function finish(mine,done) {
+  // Time the blow took to compute, whenever it was computed: to the
+  // deepest point, and to its end.
+  done.cost=[reached||performance.now()-began,performance.now()-began];
   unsound=Math.abs(done.error)>8;
   if(done.state==="released") {trunk.removeTool(); shed();}
   // What the blow leaves to hold the tree, known before the wood settles.

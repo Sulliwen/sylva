@@ -74,7 +74,7 @@ Le bouton **Abattage** ouvre le pied d’un épicéa vert. Le calcul du coup por
 | **Frottement acier-bois** | 0,10 à 0,70 | 0,40 |
 | **Traction maximale du bûcheron** | 200 à 6 000 N | 3 500 N |
 | **Diamètre**, **Hauteur de l’arbre**, **Inclinaison** | 12 à 26 cm, 1 à 30 m, 0 à 10° | 18 cm, 14 m, 3° |
-| **Précision du maillage** | Temps réel, Rapide, Fine | Rapide |
+| **Précision du maillage** | Temps réel, Rapide, Fine | Temps réel |
 
 Aucune mesure publiée ne donne la vitesse d’une hache d’abattage. 9,6 m/s est la moyenne mesurée au fendage (Päivinen et Heinimaa, 2009). Le frottement acier-bois augmente avec l’humidité (McKenzie et Karpovich, 1968) : 0,4 est un ordre de grandeur pour du bois vert.
 
@@ -84,7 +84,7 @@ L’arbre penche vers la gauche de la vue de départ, de l’angle réglé, et c
 
 Avec WebGPU (Chrome ou Edge à jour), l’impact se joue à sa vitesse réelle. Un coup demande 2 à 6 s de calcul sur une GTX 1060, pour 4 à 10 ms de choc : il est donc calculé d’avance, dès que la lame est placée, sur une copie du tronc. Au clic, la hache s’arme, frappe une fois et revient en garde, en 0,6 s jusqu’à l’impact. Si le calcul n’est pas fini, elle s’arme à mesure qu’il avance. Une barre en bas de la fenêtre indique la part calculée, estimée d’après le ralentissement de la tête puis le relâchement du bois. Changer de visée ou de réglage relance la préparation. « Revoir au ralenti » rejoue le dernier coup en quatre secondes.
 
-Le niveau **Temps réel** utilise environ 1 500 cellules au lieu de 7 500. Un coup se calcule en 0,4 à 1 s : l’impact suit le clic de 0,6 à 0,7 s, la durée du geste, sans barre ni attente. Si le calcul n’est pas fini à l’impact, la hache s’enfonce au rythme du calcul. Les profondeurs restent proches du niveau Fine, mais les éclats sont plus gros et l’entaille perd environ deux fois trop de bois.
+Le niveau **Temps réel**, sélectionné par défaut, utilise environ 1 500 cellules au lieu de 7 500. Rien du calcul ne se voit : ni barre, ni ralenti. Au clic la hache s’arme, et s’abat dès que sa pénétration est calculée, 0,6 s après le clic si le calcul suit. La tête apparaît d’un coup au plus profond, comme dans un vrai coup qui dure 5 à 12 ms, et y reste le temps que la suite soit calculée : repoussée par le bois, elle ressort ; tenue, elle recule de quelques millimètres et reste plantée. La ligne « Calcul du coup » donne les deux durées de calcul du dernier coup, jusqu’au fond puis jusqu’à la fin, et la ligne sous la vue nomme la carte graphique utilisée. Sur une carte Intel UHD intégrée, ces durées sont le plus souvent de 0,6 à 1,6 s et de 1,1 à 2,3 s : l’impact suit le clic de 0,6 s quand la visée est restée en place une seconde, sinon de 1,1 à 1,6 s, puis la tête reste jusqu’à 0,9 s dans le bois. Les profondeurs restent proches du niveau Fine, mais les éclats sont plus gros et l’entaille perd environ deux fois trop de bois.
 
 Quand la hache reste plantée, maintenir le clic droit n’importe où dans la vue : la traction croît avec la durée de l’appui, de zéro à la traction maximale en 1,2 s, comme la charge du marteau dans le bac à sable. La hache sort dès que la traction atteint l’effort nécessaire ; relâcher plus tôt la laisse plantée. Maintenir le clic gauche sur la hache ou le bouton « Retirer la hache » fait de même. Pendant la traction, le manche est travaillé d’avant en arrière dans le plan de la lame, de plus en plus fort : c’est une animation, l’effort nécessaire reste celui d’une traction droite. On peut ensuite frapper de nouveau.
 
